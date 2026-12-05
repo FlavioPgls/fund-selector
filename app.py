@@ -88,7 +88,7 @@ def main() -> None:
         page_title="Fund Selector",
         page_icon=":material/query_stats:",
         layout="wide",
-        initial_sidebar_state="expanded",
+        initial_sidebar_state="auto",
     )
     pages = {
         "": [st.Page(home, title="Home", icon=":material/home:", default=True)],

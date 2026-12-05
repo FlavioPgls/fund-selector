@@ -38,6 +38,7 @@ WORST_MARK = " ▼"
 CSS = """
 <style>
   .block-container {padding-top: 2.2rem; padding-bottom: 3rem; max-width: 1200px;}
+  @media (max-width: 640px) {.block-container {padding-top: 4rem !important;}}
   h1, h2, h3 {color: #1F3A5F; letter-spacing: -0.01em;}
   h1 {font-weight: 700;}
   .fs-subtitle {color: #5B6675; font-size: 1.08rem; margin-top: -0.6rem; margin-bottom: 1.2rem;}
@@ -80,7 +81,7 @@ def data_status_text() -> str:
         return "Dati non ancora scaricati: usa «Aggiorna dati» nella pagina di selezione."
     return (
         f"Dati aggiornati al {fmt_date(status['updated_at'])} · ultima quotazione disponibile "
-        f"{fmt_date(status['last_date'])} · fonte Yahoo Finance"
+        f"{fmt_date(status['last_date'])} · fonte: {config.DATA_SOURCE}"
     )
 
 
@@ -114,7 +115,6 @@ def disclaimer_box(short: bool = False) -> None:
 
 def sidebar_footer() -> None:
     with st.sidebar:
-        st.markdown("---")
         st.caption(data_status_text())
         st.caption(
             "Strumento dimostrativo, non costituisce consulenza. "
@@ -336,7 +336,7 @@ def show_table(frame: pd.DataFrame, column_help: dict[str, str] | None = None) -
         name: st.column_config.TextColumn(name, help=text)
         for name, text in (column_help or {}).items()
     }
-    st.dataframe(styler, column_config=column_config or None, height="auto")
+    st.dataframe(styler, column_config=column_config or None, height="content")
 
 
 def table_legend() -> None:

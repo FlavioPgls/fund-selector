@@ -293,7 +293,6 @@ def download_yahoo(ticker: str, timeout: int = 20) -> tuple[pd.Series, SeriesMet
     try:
         handle = yf.Ticker(symbol)
         history = handle.history(period="max", auto_adjust=True, timeout=timeout)
-        metadata: dict[str, Any] = dict(getattr(handle, "history_metadata", None) or {})
     except Exception as exc:  # network errors, rate limits, parsing errors
         logger.exception("Download failed for %s", symbol)
         raise DataError(
@@ -305,6 +304,11 @@ def download_yahoo(ticker: str, timeout: int = 20) -> tuple[pd.Series, SeriesMet
             f"Il simbolo «{symbol}» non restituisce dati su Yahoo Finance. Verifica che esista "
             "(per Borsa Italiana aggiungi il suffisso .MI, es. SWDA.MI)."
         )
+    metadata: dict[str, Any] = {}
+    try:  # names and currency are optional: missing metadata must not hide valid prices
+        metadata = dict(getattr(handle, "history_metadata", None) or {})
+    except Exception:
+        logger.warning("No metadata for %s", symbol)
     series = history["Close"].astype(float)
     series.index = _to_naive_daily_index(series.index)
     series = series[np.isfinite(series.to_numpy())]

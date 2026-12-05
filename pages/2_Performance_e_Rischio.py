@@ -5,7 +5,7 @@ from __future__ import annotations
 import streamlit as st
 
 import bootstrap  # noqa: F401
-from fundselector import charts, config, ui
+from fundselector import charts, ui
 from fundselector.formatting import fmt_pct
 from fundselector.metrics import METRIC_SPECS, drawdown_series, rolling_sharpe, rolling_volatility
 
@@ -75,7 +75,7 @@ calendar_display.index = [
 ]
 calendar_display = calendar_display.map(lambda v: fmt_pct(v, 1))
 calendar_display.columns = [styles[c].name for c in calendar_display.columns]
-st.dataframe(calendar_display.T, height="auto")
+st.dataframe(calendar_display.T, height="content")
 st.caption(
     "Il primo e l'ultimo anno del periodo possono essere parziali: il rendimento si riferisce "
     "solo alla porzione d'anno coperta dall'analisi."
@@ -153,4 +153,4 @@ else:
 st.page_link(
     ui.PAGE_BENCHMARK, label="Prosegui: Confronto vs benchmark", icon=":material/arrow_forward:"
 )
-st.caption(config.DATA_SOURCE_NOTE + ". " + ui.data_status_text())
+st.caption(ui.data_status_text())

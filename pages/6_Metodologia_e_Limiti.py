@@ -45,7 +45,7 @@ with st.expander("Universo verificato e correzioni documentate", icon=":material
         }
         for i in config.UNIVERSE
     ]
-    st.dataframe(pd.DataFrame(rows), hide_index=True)
+    st.dataframe(pd.DataFrame(rows), hide_index=True, height="content")
     st.markdown(
         """
 Sostituzioni rispetto ai ticker candidati (dettagli in `DECISIONS.md`): HMWO.MI, SPYY.MI e 4GLD.MI

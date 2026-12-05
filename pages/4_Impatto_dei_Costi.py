@@ -9,6 +9,7 @@ import bootstrap  # noqa: F401
 from fundselector import charts, ui
 from fundselector.costs import CostParams, breakeven_extra_return
 from fundselector.formatting import fmt_eur, fmt_pct
+from fundselector.metrics import rank_groups
 
 ui.page_header(
     "Impatto dei costi nel tempo",
@@ -144,29 +145,53 @@ state["cost_output"] = {"table": table, "assumptions": assumptions, "missing_ter
 # ---------------------------------------------------------------------------
 st.subheader("Risultati")
 best, worst = table.index[0], table.index[-1]
+top_group, bottom_group = rank_groups(table["final_net"], higher_is_better=True, decimals=0)
+top_names = ", ".join(top_group) if top_group else "tutti"
+bottom_names = ", ".join(bottom_group) if bottom_group else "tutti"
 k1, k2, k3, k4 = st.columns(4)
 k1.metric("Capitale versato", fmt_eur(table.loc[best, "contributed"], 0))
-k2.metric(f"Valore finale più alto ({best})", fmt_eur(table.loc[best, "final_net"], 0))
-k3.metric(f"Valore finale più basso ({worst})", fmt_eur(table.loc[worst, "final_net"], 0))
+k2.metric(f"Valore finale più alto ({top_names})", fmt_eur(table.loc[best, "final_net"], 0))
+k3.metric(f"Valore finale più basso ({bottom_names})", fmt_eur(table.loc[worst, "final_net"], 0))
 k4.metric(
-    "Differenza tra il più economico e il più caro",
+    "Differenza massima",
     fmt_eur(table.loc[best, "final_net"] - table.loc[worst, "final_net"], 0),
+    help="Valore finale più alto meno valore finale più basso, con le ipotesi inserite.",
 )
 
 summary = pd.DataFrame(
     {
         "TER": table["ter"].map(lambda v: fmt_pct(v, 2)),
-        "Valore finale netto": table["final_net"].map(lambda v: fmt_eur(v, 0)),
-        "Valore senza costi": table["final_gross"].map(lambda v: fmt_eur(v, 0)),
+        "Valore netto": table["final_net"].map(lambda v: fmt_eur(v, 0)),
+        "Senza costi": table["final_gross"].map(lambda v: fmt_eur(v, 0)),
         "Costi pagati": table["costs_paid"].map(lambda v: fmt_eur(v, 0)),
-        "Impatto totale dei costi": table["cost_impact"].map(lambda v: fmt_eur(v, 0)),
-        "Impatto in % del valore lordo": table["cost_impact_pct"].map(lambda v: fmt_pct(v, 1)),
-        "Differenza vs valore più alto": table["gap_vs_best"].map(lambda v: fmt_eur(v, 0)),
-        "Break-even (extra rendimento annuo)": table["breakeven"].map(lambda v: fmt_pct(v, 2)),
+        "Impatto totale": table["cost_impact"].map(lambda v: fmt_eur(v, 0)),
+        "Impatto %": table["cost_impact_pct"].map(lambda v: fmt_pct(v, 1)),
+        "Scarto dal più alto": table["gap_vs_best"].map(lambda v: fmt_eur(v, 0)),
+        "Break-even": [
+            "riferimento" if gap >= -0.5 else fmt_pct(be, 2)
+            for gap, be in zip(table["gap_vs_best"], table["breakeven"], strict=True)
+        ],
     }
 )
 summary.index = [styles[label].name for label in table.index]
-st.dataframe(summary, height="auto")
+st.dataframe(
+    summary,
+    height="content",
+    column_config={
+        "Valore netto": st.column_config.TextColumn(
+            help="Valore finale al netto di tutti i costi."
+        ),
+        "Senza costi": st.column_config.TextColumn(
+            help="Valore finale con lo stesso rendimento lordo e nessun costo."
+        ),
+        "Impatto %": st.column_config.TextColumn(
+            help="Impatto totale dei costi in percentuale del valore senza costi."
+        ),
+        "Break-even": st.column_config.TextColumn(
+            help="Extra rendimento lordo annuo necessario per pareggiare il valore finale più alto."
+        ),
+    },
+)
 st.markdown(
     "**Come leggere.** *Costi pagati* somma le commissioni effettivamente prelevate; *impatto totale* "
     "aggiunge il rendimento che quelle somme avrebbero generato se fossero rimaste investite "

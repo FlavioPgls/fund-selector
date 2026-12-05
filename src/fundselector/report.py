@@ -12,6 +12,7 @@ No bank or asset-manager logos are used: the header only reads "Fund Selector".
 from __future__ import annotations
 
 import io
+import logging
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -46,6 +47,7 @@ MUTED_RGB = (91, 102, 117)
 LIGHT_RGB = (242, 244, 247)
 RED_RGB = (181, 82, 75)
 FONT_DIR = Path(matplotlib.get_data_path()) / "fonts" / "ttf"
+logging.getLogger("fontTools").setLevel(logging.WARNING)  # silence font subsetting
 
 _MPL_RC = {
     "font.family": "DejaVu Sans",

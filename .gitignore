@@ -26,3 +26,6 @@ data/cache/custom/*
 # Local artefacts
 *.log
 tmp/
+
+# Local editor / assistant settings
+.claude/

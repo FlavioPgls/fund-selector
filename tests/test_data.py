@@ -213,6 +213,47 @@ def test_download_reports_missing_symbol(monkeypatch: pytest.MonkeyPatch) -> Non
         download_yahoo("ZZZZ.MI")
 
 
+def test_download_missing_symbol_with_broken_metadata(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Real yfinance raises KeyError on metadata for unknown symbols: still 'no data', not 'offline'."""
+    import yfinance
+
+    class UnknownTicker:
+        def __init__(self, symbol: str) -> None:
+            self.symbol = symbol
+
+        @property
+        def history_metadata(self) -> dict[str, str]:
+            raise KeyError("tradingPeriods")
+
+        def history(self, **_: object) -> pd.DataFrame:
+            return pd.DataFrame()
+
+    monkeypatch.setattr(yfinance, "Ticker", UnknownTicker)
+    with pytest.raises(DataError, match="non restituisce dati"):
+        download_yahoo("ZZZNOTREAL.MI")
+
+
+def test_download_keeps_prices_when_metadata_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    import yfinance
+
+    idx = pd.DatetimeIndex(["2024-01-02", "2024-01-03"])
+
+    class NoMetaTicker:
+        def __init__(self, symbol: str) -> None:
+            self.symbol = symbol
+
+        @property
+        def history_metadata(self) -> dict[str, str]:
+            raise KeyError("tradingPeriods")
+
+        def history(self, **_: object) -> pd.DataFrame:
+            return pd.DataFrame({"Close": [10.0, 10.2]}, index=idx)
+
+    monkeypatch.setattr(yfinance, "Ticker", NoMetaTicker)
+    series, meta = download_yahoo("NOMETA.MI")
+    assert len(series) == 2 and meta.name == "NOMETA.MI" and meta.currency == ""
+
+
 def test_download_wraps_network_errors(monkeypatch: pytest.MonkeyPatch) -> None:
     import yfinance
 

@@ -99,7 +99,7 @@ for criterion in values.columns:
     display[criterion] = raw + " → " + normalised
 display["Punteggio"] = total.map(lambda v: fmt_number(v, 1))
 display.index = [styles[label].name for label in display.index]
-st.dataframe(display, height="auto")
+st.dataframe(display, height="content")
 st.caption(
     "Per ogni criterio: valore osservato → punteggio normalizzato tra 0 (peggiore) e 1 (migliore)."
 )
@@ -107,7 +107,7 @@ st.caption(
 st.subheader("Analisi di sensibilità ai pesi")
 scenarios = scenario_rankings(values, weights, method)
 scenarios.index = [styles[label].name for label in scenarios.index]
-st.dataframe(scenarios.map(lambda v: f"{int(v)}°"), height="auto")
+st.dataframe(scenarios.map(lambda v: f"{int(v)}°"), height="content")
 st.caption(
     "Posizione di ciascuno strumento con i pesi scelti, con pesi uguali e considerando un solo criterio."
 )
@@ -117,7 +117,7 @@ wins_display = pd.DataFrame(
     {"Primo posto su 2.000 combinazioni casuali di pesi": wins.map(lambda v: fmt_pct(v, 1))}
 )
 wins_display.index = [styles[label].name for label in wins_display.index]
-st.dataframe(wins_display, height="auto")
+st.dataframe(wins_display, height="content")
 st.caption(
     "Robustezza: quota di combinazioni di pesi estratte a caso (uniformi, seme fisso) in cui lo "
     "strumento risulta primo. Valori lontani dal 100% indicano che il «primo posto» dipende "

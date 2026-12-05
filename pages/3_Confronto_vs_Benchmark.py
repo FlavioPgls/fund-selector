@@ -205,7 +205,7 @@ else:
         else:
             shown[column] = shown[column].map(lambda v: fmt_pct(v, 2))
     shown.index = [styles[label].name for label in shown.index]
-    st.dataframe(shown, height="auto")
+    st.dataframe(shown, height="content")
     st.caption(
         "Rendimento medio mensile dello strumento nei mesi in cui il benchmark è salito o sceso, "
         "e scarto medio rispetto al benchmark negli stessi mesi."
@@ -215,7 +215,7 @@ else:
     worst_display = worst.map(lambda v: fmt_pct(v, 1))
     worst_display.columns = [styles[c].name for c in worst_display.columns]
     worst_display.index = [d.strftime("%m/%Y") for d in worst_display.index]
-    st.dataframe(worst_display, height="auto")
+    st.dataframe(worst_display, height="content")
     st.caption(
         f"I {n_worst} mesi peggiori del benchmark nel periodo e il rendimento di ciascuno strumento "
         "negli stessi mesi: un modo semplice per osservare la protezione (o l'amplificazione) "

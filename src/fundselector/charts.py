@@ -44,9 +44,24 @@ def build_styles(columns: list[str], benchmark: str, selected: list[str]) -> dic
     return styles
 
 
+def _wrap_note(note: str, width: int = 58) -> str:
+    """Break the source note onto several lines at its ' · ' separators (Plotly does not wrap)."""
+    lines: list[str] = []
+    for part in note.split(" · "):
+        if lines and len(lines[-1]) + len(part) + 3 <= width:
+            lines[-1] += " · " + part
+        else:
+            lines.append(part)
+    return "<br>".join(lines)
+
+
 def _base_layout(
     fig: go.Figure, title: str, y_title: str, note: str, x_title: str = ""
 ) -> go.Figure:
+    wrapped = _wrap_note(note)
+    note_lines = wrapped.count("<br>") + 1
+    axis_space = 80 if x_title else 44  # tick labels (+ axis title) below the plot area
+    bottom = axis_space + 15 * note_lines
     fig.update_layout(
         title={
             "text": title,
@@ -58,11 +73,11 @@ def _base_layout(
         separators=",.",
         paper_bgcolor="white",
         plot_bgcolor="white",
-        margin={"l": 10, "r": 10, "t": 88, "b": 70},
+        margin={"l": 10, "r": 10, "t": 88, "b": bottom},
         legend={
             "orientation": "h",
             "yanchor": "bottom",
-            "y": 1.0,
+            "y": 1.03,
             "xanchor": "left",
             "x": 0.0,
             "font": {"size": 12},
@@ -76,19 +91,39 @@ def _base_layout(
         linecolor="#9AA4B2",
         ticks="outside",
         tickcolor="#9AA4B2",
+        automargin=True,
     )
     fig.update_yaxes(
         title_text=y_title,
         gridcolor=config.GRID,
         zerolinecolor="#9AA4B2",
         linecolor="#9AA4B2",
+        automargin=True,
+        title_standoff=8,
     )
+    legend_entries = sum(1 for trace in fig.data if trace.showlegend is not False)
+    if legend_entries >= 2:
+        # Title and legend as one block: on narrow screens the legend wraps onto several rows
+        # and pushes the plot down instead of overlapping a separately placed title.
+        fig.update_layout(
+            title={"text": ""},
+            margin={"t": 16},
+            legend={
+                "title": {
+                    "text": title,
+                    "side": "top",
+                    "font": {"size": 17, "color": config.NAVY},
+                }
+            },
+        )
     fig.add_annotation(
-        text=note,
+        text=wrapped,
+        align="left",
         xref="paper",
         yref="paper",
         x=0,
-        y=-0.2,
+        y=0,
+        yshift=-(axis_space - 8),
         xanchor="left",
         yanchor="top",
         showarrow=False,
@@ -138,6 +173,16 @@ def drawdown_chart(drawdowns: pd.DataFrame, styles: dict[str, SeriesStyle], note
     return fig
 
 
+def _padded_range(values: pd.Series, side: float = 0.15, top: float | None = None) -> list[float]:
+    """Axis range with room around the markers (and above them for the text labels)."""
+    clean = values.dropna().astype(float)
+    if clean.empty:
+        return [0.0, 1.0]
+    low, high = float(clean.min()), float(clean.max())
+    span = max(high - low, abs(high) * 0.02, 1e-4)
+    return [low - span * side, high + span * (top if top is not None else side)]
+
+
 def risk_return_scatter(
     metrics: pd.DataFrame, styles: dict[str, SeriesStyle], note: str
 ) -> go.Figure:
@@ -168,12 +213,18 @@ def risk_return_scatter(
     _base_layout(
         fig,
         "Rischio e rendimento",
-        "Rendimento annualizzato (CAGR, %)",
+        "CAGR annuo (%)",
         note,
-        x_title="Volatilità annualizzata (%)",
+        x_title="Volatilità annua (%)",
     )
-    fig.update_xaxes(tickformat=".0%", showgrid=True, gridcolor=config.GRID)
-    fig.update_yaxes(tickformat=".0%")
+    fig.update_xaxes(
+        tickformat=".2%",
+        showgrid=True,
+        gridcolor=config.GRID,
+        nticks=6,
+        range=_padded_range(metrics["volatility"]),
+    )
+    fig.update_yaxes(tickformat=".2%", nticks=6, range=_padded_range(metrics["cagr"], top=0.3))
     return fig
 
 
@@ -224,6 +275,7 @@ def calendar_chart(
     suffix = " · * anno parziale" if any(partial.values()) else ""
     _base_layout(fig, "Rendimenti per anno solare", "Rendimento (%)", note + suffix)
     fig.update_yaxes(tickformat=".0%")
+    fig.update_xaxes(type="category")  # "2021*" must not be dropped from a numeric axis
     fig.update_layout(barmode="group", bargap=0.25)
     return fig
 
@@ -241,8 +293,13 @@ def lines_chart(
     fmt = ".1%" if percent else ",.2f"
     fig = go.Figure([_line(frame[c], styles[c], fmt) for c in frame.columns])
     _base_layout(fig, title, y_title, note)
+    values = frame.to_numpy(dtype=float)
+    span = float(np.nanmax(values) - np.nanmin(values)) if np.isfinite(values).any() else 0.0
     if percent:
-        fig.update_yaxes(tickformat=".0%")
+        # small ranges (tracking difference/error) need a decimal to avoid repeated tick labels
+        fig.update_yaxes(tickformat=".1%" if span < 0.06 else ".0%")
+    else:
+        fig.update_yaxes(tickformat=",.1f")
     if reference is not None:
         fig.add_hline(y=reference, line={"color": "#9AA4B2", "width": 1})
     fig.update_layout(hovermode="x unified")

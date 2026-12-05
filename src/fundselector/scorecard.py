@@ -76,10 +76,8 @@ def score(
 
 
 def ranking(total: pd.Series) -> pd.Series:
-    """Position of each instrument (1 = highest score; ties broken by label)."""
-    frame = pd.DataFrame({"s": total, "k": total.index.astype(str)})
-    ordered = frame.sort_values(["s", "k"], ascending=[False, True]).index
-    return pd.Series(range(1, len(ordered) + 1), index=ordered).reindex(total.index)
+    """Position of each instrument (1 = highest score); equal scores share the same position."""
+    return total.round(9).rank(ascending=False, method="min").astype(int)
 
 
 def scenario_rankings(
@@ -91,7 +89,8 @@ def scenario_rankings(
         "Pesi uguali": dict.fromkeys(values.columns, 1.0),
     }
     for criterion in values.columns:
-        scenarios[f"Solo {criterion.lower()}"] = {c: float(c == criterion) for c in values.columns}
+        name = criterion if criterion in ("Sharpe",) else criterion.lower()
+        scenarios[f"Solo {name}"] = {c: float(c == criterion) for c in values.columns}
     result = {}
     for name, w in scenarios.items():
         _, total = score(values, w, method)
@@ -112,5 +111,7 @@ def first_place_frequency(
     wins = pd.Series(0.0, index=values.index)
     for w in rng.dirichlet(np.ones(len(criteria)), size=draws):
         _, total = score(values, dict(zip(criteria, w, strict=True)), method)
-        wins[ranking(total.fillna(-1.0)).idxmin()] += 1
+        rounded = total.fillna(-1.0).round(9)
+        leaders = rounded[rounded == rounded.max()].index
+        wins[leaders] += 1.0 / len(leaders)  # a shared first place is split evenly
     return wins / draws

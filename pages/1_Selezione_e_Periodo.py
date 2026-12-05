@@ -167,7 +167,7 @@ def reference_rows(selected: list[str]) -> pd.DataFrame:
 
 
 if labels:
-    st.dataframe(reference_rows(labels), hide_index=True)
+    st.dataframe(reference_rows(labels), hide_index=True, height="content")
     st.caption(
         "Anagrafica verificata sulle schede justETF il 05/12/2026. TER, ISIN e indice sono "
         f"indicativi: {config.TER_LABEL}. Gli ETC sull'oro non sono fondi UCITS."
@@ -407,7 +407,7 @@ else:
             }
             for label in result.all_columns
         ]
-        st.dataframe(pd.DataFrame(rows), hide_index=True)
+        st.dataframe(pd.DataFrame(rows), hide_index=True, height="content")
         c1, c2, c3 = st.columns(3)
         c1.metric("Inizio periodo comune", fmt_date(result.common_start))
         c2.metric("Periodo analizzato", result.period_text())
