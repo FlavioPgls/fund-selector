@@ -1,0 +1,108 @@
+"""Italian-style number, currency, percentage and date formatting.
+
+Examples: ``1.234,56 €``, ``12,3%``, ``05/12/2026``. Missing values render as ``n.d.``.
+"""
+
+from __future__ import annotations
+
+import math
+from datetime import date, datetime
+from typing import Any
+
+import pandas as pd
+
+NA = "n.d."
+
+
+def is_missing(value: Any) -> bool:
+    """True for ``None``, NaN, NaT and infinities."""
+    if value is None:
+        return True
+    if value is pd.NaT:
+        return True
+    try:
+        return bool(math.isnan(value) or math.isinf(value))
+    except TypeError:
+        return False
+
+
+def fmt_number(value: float | None, decimals: int = 2, sign: bool = False) -> str:
+    """Format a number with ``.`` as thousands separator and ``,`` as decimal separator."""
+    if is_missing(value):
+        return NA
+    assert value is not None
+    rounded = round(float(value), decimals)
+    if rounded == 0:
+        rounded = 0.0  # avoid "-0,0"
+    text = f"{abs(rounded):,.{decimals}f}"
+    text = text.replace(",", "_").replace(".", ",").replace("_", ".")
+    if rounded < 0:
+        return "-" + text
+    if sign and rounded > 0:
+        return "+" + text
+    return text
+
+
+def fmt_pct(value: float | None, decimals: int = 1, sign: bool = False) -> str:
+    """Format a decimal fraction as a percentage: ``0.1234 -> '12,3%'``."""
+    if is_missing(value):
+        return NA
+    assert value is not None
+    return fmt_number(float(value) * 100.0, decimals, sign=sign) + "%"
+
+
+def fmt_eur(value: float | None, decimals: int = 2) -> str:
+    """Format an amount in euro: ``1234.56 -> '1.234,56 €'``."""
+    if is_missing(value):
+        return NA
+    return fmt_number(value, decimals) + " €"
+
+
+def fmt_ratio(value: float | None, decimals: int = 2) -> str:
+    """Format a ratio (e.g. Sharpe, beta) with Italian decimals."""
+    return fmt_number(value, decimals)
+
+
+def fmt_bps(value: float | None, decimals: int = 0) -> str:
+    """Format basis points: ``12.0 -> '12 pb'``."""
+    if is_missing(value):
+        return NA
+    return fmt_number(value, decimals) + " pb"
+
+
+def fmt_date(value: date | datetime | pd.Timestamp | None) -> str:
+    """Format a date as ``gg/mm/aaaa``."""
+    if value is None or is_missing(value):
+        return NA
+    return pd.Timestamp(value).strftime("%d/%m/%Y")
+
+
+def fmt_datetime(value: datetime | pd.Timestamp | None) -> str:
+    """Format a timestamp as ``gg/mm/aaaa hh:mm``."""
+    if value is None or is_missing(value):
+        return NA
+    return pd.Timestamp(value).strftime("%d/%m/%Y %H:%M")
+
+
+def fmt_years(value: float | None) -> str:
+    """Human readable duration in years: ``1 anno``, ``4,9 anni``."""
+    if is_missing(value):
+        return NA
+    assert value is not None
+    if abs(value - 1.0) < 0.05:
+        return "1 anno"
+    return f"{fmt_number(value, 1)} anni"
+
+
+def fmt_days(value: int | None) -> str:
+    """Duration in calendar days: ``1 giorno``, ``245 giorni``."""
+    if value is None or is_missing(value):
+        return NA
+    return "1 giorno" if int(value) == 1 else f"{fmt_number(int(value), 0)} giorni"
+
+
+def fmt_ter(value: float | None) -> str:
+    """TER with two decimals and the mandatory 'indicativo' qualifier."""
+    if is_missing(value):
+        return NA
+    return f"{fmt_pct(value, 2)} (indicativo)"

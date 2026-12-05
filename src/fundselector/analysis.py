@@ -1,0 +1,317 @@
+"""Analysis pipeline: from a user selection to every table and series the pages need.
+
+Keeping the orchestration here (and not in the Streamlit pages) makes the whole flow
+testable without a browser and guarantees that returns are computed once and reused.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from dataclasses import dataclass, field
+from datetime import date, datetime
+
+import pandas as pd
+
+from fundselector import config
+from fundselector.benchmark import benchmark_table
+from fundselector.data import (
+    DataError,
+    align_prices,
+    cache_status,
+    clean_series,
+    frequency_label,
+    get_series,
+    infer_periods_per_year,
+    monthly_returns,
+    period_returns,
+    resolve_period,
+)
+from fundselector.formatting import fmt_date
+from fundselector.metrics import (
+    calendar_year_returns,
+    metrics_table,
+    rolling_returns,
+    years_between,
+)
+
+KIND_CURATED = "curated"
+KIND_YAHOO = "yahoo"
+KIND_CSV = "csv"
+
+
+@dataclass(frozen=True)
+class InstrumentRef:
+    """An instrument chosen by the user. ``label`` is unique and used as column name."""
+
+    label: str
+    kind: str  # curated / yahoo / csv
+    ticker: str = ""
+
+    @staticmethod
+    def curated(ticker: str) -> InstrumentRef:
+        inst = config.get_instrument(ticker)
+        return InstrumentRef(inst.short if inst else ticker, KIND_CURATED, ticker)
+
+    @staticmethod
+    def yahoo(ticker: str) -> InstrumentRef:
+        return InstrumentRef(ticker.strip().upper(), KIND_YAHOO, ticker.strip().upper())
+
+    @staticmethod
+    def csv(label: str) -> InstrumentRef:
+        return InstrumentRef(label.strip(), KIND_CSV, "")
+
+
+@dataclass
+class Selection:
+    """Everything the user chose on the selection page."""
+
+    category: str
+    instruments: list[InstrumentRef]
+    benchmark: InstrumentRef
+    period: str = config.DEFAULT_PERIOD
+    custom_start: date | None = None
+    custom_end: date | None = None
+    risk_free: float = config.DEFAULT_RISK_FREE
+    csv_series: dict[str, pd.Series] = field(default_factory=dict)
+
+    def all_refs(self) -> list[InstrumentRef]:
+        """Selected instruments followed by the benchmark when it is not among them."""
+        refs = list(self.instruments)
+        if self.benchmark.label not in {r.label for r in refs}:
+            refs.append(self.benchmark)
+        return refs
+
+    def cache_key(self) -> str:
+        """Stable key of the selection content (used for Streamlit caching)."""
+        parts = [
+            self.category,
+            "|".join(f"{r.kind}:{r.label}:{r.ticker}" for r in self.instruments),
+            f"{self.benchmark.kind}:{self.benchmark.label}:{self.benchmark.ticker}",
+            self.period,
+            str(self.custom_start),
+            str(self.custom_end),
+            f"{self.risk_free:.6f}",
+        ]
+        for label in sorted(self.csv_series):
+            series = self.csv_series[label]
+            digest = hashlib.sha1(
+                pd.util.hash_pandas_object(series, index=True).to_numpy().tobytes()
+            ).hexdigest()
+            parts.append(f"{label}:{digest}")
+        return hashlib.sha1("#".join(parts).encode()).hexdigest()
+
+
+@dataclass(frozen=True)
+class InstrumentInfo:
+    """Display and provenance information for one analysed series."""
+
+    label: str
+    ticker: str
+    name: str
+    source: str
+    currency: str
+    instrument: config.Instrument | None = None
+
+    @property
+    def is_user_data(self) -> bool:
+        return self.source == config.SOURCE_USER_CSV
+
+    @property
+    def source_label(self) -> str:
+        if self.source == config.SOURCE_USER_CSV:
+            return config.USER_DATA_LABEL
+        if self.source == config.SOURCE_SYNTHETIC:
+            return config.SYNTHETIC_LABEL
+        return "Yahoo Finance"
+
+    @property
+    def ter(self) -> float | None:
+        return self.instrument.ter if self.instrument else None
+
+
+@dataclass
+class AnalysisResult:
+    """All outputs of the analysis, shared by the pages and the PDF report."""
+
+    selection: Selection
+    labels: list[str]
+    benchmark: str
+    infos: dict[str, InstrumentInfo]
+    prices: pd.DataFrame
+    returns: pd.DataFrame
+    monthly: pd.DataFrame
+    periods_per_year: int
+    start: pd.Timestamp
+    end: pd.Timestamp
+    common_start: pd.Timestamp
+    first_dates: dict[str, pd.Timestamp]
+    metrics: pd.DataFrame
+    bench: pd.DataFrame
+    calendar: pd.DataFrame
+    partial_years: dict[int, bool]
+    rolling_1y: pd.DataFrame
+    rolling_3y: pd.DataFrame
+    correlation: pd.DataFrame
+    warnings: list[str]
+    data_updated_at: datetime | None
+    last_quote: pd.Timestamp
+
+    @property
+    def years(self) -> float:
+        return years_between(self.start, self.end)
+
+    @property
+    def frequency(self) -> str:
+        return frequency_label(self.periods_per_year)
+
+    @property
+    def benchmark_is_external(self) -> bool:
+        return self.benchmark not in self.labels
+
+    @property
+    def uses_synthetic(self) -> bool:
+        return any(i.source == config.SOURCE_SYNTHETIC for i in self.infos.values())
+
+    @property
+    def uses_user_data(self) -> bool:
+        return any(i.is_user_data for i in self.infos.values())
+
+    @property
+    def all_columns(self) -> list[str]:
+        return list(self.prices.columns)
+
+    def name(self, label: str) -> str:
+        return self.infos[label].name
+
+    def period_text(self) -> str:
+        return f"{fmt_date(self.start)} – {fmt_date(self.end)}"
+
+
+def load_series(
+    selection: Selection,
+) -> tuple[dict[str, pd.Series], dict[str, InstrumentInfo], list[str]]:
+    """Load (from cache or Yahoo) and clean every series of the selection."""
+    series: dict[str, pd.Series] = {}
+    infos: dict[str, InstrumentInfo] = {}
+    warnings: list[str] = []
+    for ref in selection.all_refs():
+        if ref.kind == KIND_CSV:
+            if ref.label not in selection.csv_series:
+                raise DataError(
+                    f"I dati del fondo «{ref.label}» non sono più disponibili: ricarica il CSV."
+                )
+            raw = selection.csv_series[ref.label]
+            cleaned, report = clean_series(raw, ref.label)
+            infos[ref.label] = InstrumentInfo(
+                ref.label, "CSV", ref.label, config.SOURCE_USER_CSV, "EUR (dichiarata dall'utente)"
+            )
+        else:
+            inst = config.get_instrument(ref.ticker)
+            raw, meta = get_series(ref.ticker, custom=inst is None)
+            cleaned, report = clean_series(raw, ref.label, inst.reliable_from if inst else None)
+            infos[ref.label] = InstrumentInfo(
+                ref.label,
+                ref.ticker,
+                inst.name if inst else meta.name,
+                meta.source,
+                meta.currency or "n.d.",
+                inst,
+            )
+            if meta.currency and meta.currency.upper() != "EUR":
+                warnings.append(
+                    f"{ref.label} è quotato in {meta.currency}: il confronto con strumenti in euro "
+                    "include l'effetto del cambio."
+                )
+        if len(cleaned) < 3:
+            raise DataError(f"«{ref.label}» non ha abbastanza dati validi per l'analisi.")
+        series[ref.label] = cleaned
+        warnings.extend(report.messages())
+    return series, infos, warnings
+
+
+def run_analysis(
+    selection: Selection,
+    series: dict[str, pd.Series],
+    infos: dict[str, InstrumentInfo],
+    load_warnings: list[str] | None = None,
+) -> AnalysisResult:
+    """Align, slice and compute every metric for an already loaded selection."""
+    warnings = list(load_warnings or [])
+    labels = [r.label for r in selection.instruments]
+    bench = selection.benchmark.label
+    columns = labels + ([bench] if bench not in labels else [])
+
+    aligned = align_prices({c: series[c] for c in columns})
+    if len(aligned) < 3:
+        raise DataError(
+            "Gli strumenti selezionati non hanno un periodo di quotazione comune sufficiente. "
+            "Controlla le date di inizio di ciascuna serie."
+        )
+    common_start, common_end = aligned.index[0], aligned.index[-1]
+    start, end = resolve_period(
+        common_start, common_end, selection.period, selection.custom_start, selection.custom_end
+    )
+    if selection.period == "Personalizzato" and selection.custom_start:
+        requested = pd.Timestamp(selection.custom_start)
+        if requested < common_start:
+            warnings.append(
+                f"La data di inizio richiesta precede il periodo comune: l'analisi parte dal "
+                f"{fmt_date(common_start)}."
+            )
+    prices = aligned.loc[start:end]
+    if len(prices) < 3:
+        raise DataError("Il periodo selezionato contiene meno di tre osservazioni comuni.")
+    start, end = prices.index[0], prices.index[-1]
+
+    ppy = infer_periods_per_year(pd.DatetimeIndex(prices.index))
+    returns = period_returns(prices)
+    monthly = monthly_returns(prices)
+    years = years_between(start, end)
+    if years * 12 < config.MIN_RELIABLE_MONTHS:
+        warnings.append(
+            f"Il periodo analizzato è inferiore a {config.MIN_RELIABLE_MONTHS} mesi: le metriche "
+            "annualizzate (CAGR, volatilità, Sharpe, tracking error) sono poco affidabili."
+        )
+    if ppy != config.TRADING_DAYS_PER_YEAR:
+        warnings.append(
+            f"Le serie sono confrontate a frequenza {frequency_label(ppy)} ({ppy} osservazioni "
+            "per anno): VaR e CVaR si riferiscono a questo intervallo."
+        )
+
+    table = metrics_table(prices, returns, monthly, selection.risk_free, ppy)
+    bench_table = benchmark_table(
+        prices, returns, monthly, bench, selection.risk_free, ppy, instruments=labels
+    )
+    calendar, partial = calendar_year_returns(prices)
+    status = cache_status([i.ticker for i in infos.values() if i.ticker != "CSV"])
+
+    return AnalysisResult(
+        selection=selection,
+        labels=labels,
+        benchmark=bench,
+        infos={c: infos[c] for c in columns},
+        prices=prices,
+        returns=returns,
+        monthly=monthly,
+        periods_per_year=ppy,
+        start=start,
+        end=end,
+        common_start=common_start,
+        first_dates={c: series[c].index[0] for c in columns},
+        metrics=table,
+        bench=bench_table,
+        calendar=calendar,
+        partial_years=partial,
+        rolling_1y=rolling_returns(prices, 1, ppy),
+        rolling_3y=rolling_returns(prices, 3, ppy),
+        correlation=returns.corr(),
+        warnings=list(dict.fromkeys(warnings)),
+        data_updated_at=status["updated_at"],
+        last_quote=prices.index[-1],
+    )
+
+
+def analyse(selection: Selection) -> AnalysisResult:
+    """Convenience wrapper: load the series and run the analysis."""
+    series, infos, warnings = load_series(selection)
+    return run_analysis(selection, series, infos, warnings)
