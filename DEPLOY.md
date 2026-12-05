@@ -12,7 +12,7 @@ Guida passo passo per mettere online Fund Selector gratuitamente su
 ```bash
 git remote add origin https://github.com/<utente>/fund-selector.git
 git push -u origin main
-git push origin v1.0          # facoltativo: pubblica anche il tag di rilascio
+git push origin --tags       # facoltativo: pubblica anche i tag di rilascio (v1.0, v1.1)
 ```
 
 ## 2. Prima di pubblicare: dati aggiornati
@@ -49,11 +49,38 @@ Il tema (colori, font) è letto da `.streamlit/config.toml`, già incluso.
 - Il pulsante «Aggiorna i dati da Yahoo Finance» della pagina di selezione funziona anche nel cloud,
   ma i file scaricati vivono solo finché il container resta attivo (il file system di Community Cloud
   non è persistente): al riavvio l'app torna alla cache del repository.
-- Per aggiornare in modo permanente i dati pubblicati: esegui `refresh_data.py` in locale, fai commit
-  e push. Streamlit Cloud ridistribuisce l'app automaticamente a ogni push sul branch.
+- Per aggiornare in modo permanente i dati pubblicati c'è il workflow
+  `.github/workflows/refresh-data.yml` (vedi sotto); in alternativa esegui `refresh_data.py` in
+  locale, fai commit e push. Streamlit Cloud ridistribuisce l'app automaticamente a ogni push sul
+  branch.
 - I ticker personalizzati scaricati dagli utenti finiscono in `data/cache/custom/` (ignorata da git).
 
-## 5. Problemi comuni
+## 5. Aggiornamento automatico dei dati (GitHub Actions)
+
+Il workflow **«Aggiornamento dati»** (`.github/workflows/refresh-data.yml`) parte ogni sabato alle
+06:00 UTC, dopo la chiusura del venerdì di Borsa Italiana:
+
+1. installa le dipendenze ed esegue `scripts/refresh_data.py` (un ticker che non risponde mantiene
+   la cache precedente e genera un avviso nel log);
+2. verifica che nel `manifest.json` tutte le serie abbiano fonte `yahoo` (mai dati sintetici);
+3. esegue i test;
+4. se i file in `data/cache/` sono cambiati, fa commit con l'utente `github-actions[bot]` e push:
+   Streamlit Cloud ridistribuisce l'app con i dati nuovi.
+
+Configurazione, una sola volta, dopo il primo push:
+
+- **Settings → Actions → General → Workflow permissions:** seleziona *Read and write permissions*
+  (il workflow dichiara comunque `contents: write`, ma alcune organizzazioni lo limitano).
+- Se il branch `main` è protetto e richiede pull request, il push del bot viene rifiutato: aggiungi
+  un'eccezione per GitHub Actions oppure aggiorna i dati in locale.
+- Per un aggiornamento immediato: **Actions → Aggiornamento dati → Run workflow**.
+
+GitHub disattiva i workflow pianificati dopo **60 giorni senza attività** nel repository: in quel
+caso compare un avviso nella scheda Actions e basta riattivarlo (*Enable workflow*). Yahoo Finance
+può limitare le richieste dai server di GitHub: se un'esecuzione fallisce, la successiva riprova e
+l'app continua a usare la cache precedente.
+
+## 6. Problemi comuni
 
 | Sintomo | Causa probabile | Soluzione |
 |---|---|---|
@@ -63,12 +90,14 @@ Il tema (colori, font) è letto da `.streamlit/config.toml`, già incluso.
 | Banner «DATI SINTETICI DI ESEMPIO» online | in cache ci sono serie sintetiche (`--synthetic`) | esegui `python scripts/refresh_data.py` in locale, commit e push |
 | Date dei dati vecchie | cache non aggiornata da tempo | vedi punto 2 |
 | L'app va in sospensione | le app gratuite inattive vengono messe in pausa | basta aprirla e premere il pulsante di riattivazione |
+| Il workflow «Aggiornamento dati» fallisce al push | permessi di scrittura delle Actions assenti o branch protetto | vedi punto 5 |
+| Lettura del KID non disponibile | dipendenza `pypdf` mancante | verifica `requirements.txt` aggiornato e **Reboot app** |
 | PDF senza caratteri accentati o simbolo € | font non trovato | i font DejaVu sono inclusi in matplotlib: reinstalla le dipendenze con **Reboot app** |
 | Memoria esaurita | molti utenti contemporanei sul piano gratuito | riduci gli strumenti confrontati o riavvia l'app |
 
 I log completi sono disponibili dal menu **Manage app** in basso a destra nell'app pubblicata.
 
-## 6. Esecuzione locale equivalente
+## 7. Esecuzione locale equivalente
 
 ```bash
 pip install -r requirements.txt

@@ -14,8 +14,15 @@ impatto dei costi, con metriche calcolate in modo trasparente su dati di mercato
 |---|---|---|
 | ![Grafici di performance](docs/screenshots/03_performance_grafici.png) | ![Simulatore dei costi](docs/screenshots/05_costi.png) | ![Vista mobile](docs/screenshots/09_mobile_performance.png) |
 
-Esempio di output: [scheda PDF](docs/sample_report.pdf) e [tabelle Excel](docs/sample_tables.xlsx)
-generate da `scripts/make_sample_report.py` sui dati reali in cache (VWCE, ACWI, VWRL, ultimi 5 anni).
+| Robustezza rispetto al periodo | Confronto con l'indice S&P 500 TR | Costi con fiscalità italiana |
+|---|---|---|
+| ![Robustezza su più finestre](docs/screenshots/10_robustezza.png) | ![Metriche rispetto all'indice ufficiale](docs/screenshots/11_benchmark_indice.png) | ![Simulatore con imposte](docs/screenshots/12_costi_fiscalita.png) |
+
+Esempi di output generati da `scripts/make_sample_report.py` sui dati reali in cache (ultimi 5 anni):
+- [scheda PDF](docs/sample_report.pdf) e [tabelle Excel](docs/sample_tables.xlsx): VWCE, ACWI e VWRL
+  con benchmark proxy e impostazioni predefinite;
+- [scheda PDF](docs/sample_report_sp500_index.pdf): CSSPX, VUAA e SPXS rispetto all'indice
+  ufficiale S&P 500 Total Return convertito in euro, con la fiscalità italiana nel simulatore.
 
 ---
 
@@ -27,8 +34,9 @@ generate da `scripts/make_sample_report.py` sui dati reali in cache (VWCE, ACWI,
   corporate euro; oro fisico).
 - Qualsiasi simbolo di Yahoo Finance aggiunto a mano, oppure un **fondo comune importato da CSV** di
   valori quota (NAV) scaricati dal sito della SGR.
-- Benchmark di riferimento scelto dall'utente e dichiarato come proxy; periodo di 1, 3 o 5 anni,
-  massimo comune o date personalizzate; tasso privo di rischio modificabile.
+- **Benchmark** a scelta: ETF di riferimento della categoria (proxy dichiarato), **indice ufficiale**
+  total return convertito in euro (S&P 500 TR) oppure un indice importato da CSV con la sua valuta;
+  periodo di 1, 3 o 5 anni, massimo comune o date personalizzate; tasso privo di rischio modificabile.
 
 **Analisi**
 - **Performance e rischio:** rendimento totale, CAGR, volatilità, Sharpe, Sortino, massimo drawdown con
@@ -36,12 +44,24 @@ generate da `scripts/make_sample_report.py` sui dati reali in cache (VWCE, ACWI,
   di mesi positivi, con ▲/▼ sul valore migliore e peggiore. Grafici di performance cumulata
   (lineare o logaritmica), drawdown, rischio/rendimento, correlazioni, anni solari, rendimenti e
   metriche rolling.
+- **Robustezza rispetto al periodo:** CAGR, volatilità e Sharpe su finestre di 1, 3, 5 e 10 anni,
+  primati negli anni solari completi e quota di finestre mobili di 3 anni in cui ciascuno strumento
+  è in testa: la conclusione dichiara se il primato dipende dal periodo scelto.
 - **Confronto con il benchmark:** tracking difference ed error, beta, alpha di Jensen, R²,
   information ratio, up/down capture; frequenza giornaliera, settimanale o mensile; regressione
-  sui rendimenti mensili; comportamento nei mesi di rialzo e di ribasso.
+  sui rendimenti mensili; comportamento nei mesi di rialzo e di ribasso. Con l'indice ufficiale,
+  che chiude a New York, l'app rileva le **chiusure non sincrone**, stima la tracking difference per
+  regressione e non mostra metriche giornaliere dominate dallo sfasamento degli orari.
 - **Impatto dei costi:** simulatore prospettico a parità di rendimento lordo (TER, commissioni di
   sottoscrizione/rimborso e di negoziazione, spread), valore finale, costo totale, break-even e un
   confronto «fondo attivo vs ETF».
+- **Fiscalità italiana (opzionale):** 26% o 12,5% sulla quota in titoli di Stato white list,
+  tassazione dei proventi distribuiti, plusvalenza alla vendita, imposta di bollo dello 0,20%;
+  impatto dei costi e impatto delle imposte separati.
+- **Lettura assistita del KID:** caricando il PDF del KID l'app estrae ISIN (verificato), indicatore
+  di rischio, costi di ingresso/uscita, commissioni di gestione, costi di transazione e di
+  performance, ciascuno con il passaggio del documento da cui è stato letto, e li applica al
+  simulatore.
 
 **Risultati**
 - **Conclusione deterministica** e modificabile, generata con regole trasparenti a partire dai criteri
@@ -49,24 +69,30 @@ generate da `scripts/make_sample_report.py` sui dati reali in cache (VWCE, ACWI,
 - **Scheda PDF** di 4 pagine ed **esportazione Excel** delle tabelle.
 - **Scorecard illustrativa** con pesi personalizzabili e analisi di sensibilità ai pesi.
 - Salvataggio e caricamento della configurazione in JSON.
+- **Dati aggiornati ogni settimana** da un workflow GitHub Actions, con verifica della fonte e test
+  prima della pubblicazione.
 
 ## Come funziona
 
 ```mermaid
 flowchart LR
-    A[Yahoo Finance<br/>prezzi rettificati] --> C[(Cache CSV<br/>+ manifest)]
-    B[CSV NAV<br/>caricato dall'utente] --> D
-    C --> D[Validazione e<br/>allineamento sulle<br/>date comuni]
+    W[GitHub Actions<br/>ogni sabato] --> A
+    A[Yahoo Finance<br/>ETF · indici · cambi] --> C[(Cache CSV<br/>+ manifest)]
+    B[CSV NAV o indice<br/>caricato dall'utente] --> D
+    C --> D[Validazione,<br/>conversione in euro,<br/>date comuni]
     D --> E[Metriche di<br/>rendimento e rischio]
     D --> F[Metriche relative<br/>al benchmark]
-    G[Ipotesi di costo] --> H[Simulatore<br/>prospettico]
-    E & F & H --> I[Conclusione<br/>a regole]
-    E & F & H & I --> J[App Streamlit<br/>· PDF · Excel]
+    D --> R[Robustezza<br/>su più finestre]
+    K[KID in PDF] --> G
+    G[Ipotesi di costo<br/>e fiscalità] --> H[Simulatore<br/>prospettico]
+    E & F & R & H --> I[Conclusione<br/>a regole]
+    E & F & R & H & I --> J[App Streamlit<br/>· PDF · Excel]
 ```
 
 1. **Dati.** I prezzi rettificati per i dividendi (rendimento totale) sono scaricati da Yahoo Finance
-   e salvati in `data/cache/` con un `manifest.json` (fonte, data di aggiornamento, valuta). L'app
-   legge la cache e non dipende dalla rete per funzionare.
+   e salvati in `data/cache/` con un `manifest.json` (fonte, data di aggiornamento, valuta, proventi
+   degli ultimi 12 mesi). Indici e serie in valuta estera sono convertiti in euro con i cambi di
+   Yahoo Finance. L'app legge la cache e non dipende dalla rete per funzionare.
 2. **Validazione.** Ogni serie è controllata: valori mancanti o non positivi, date duplicate o non
    ordinate, variazioni giornaliere superiori al 20%, interruzioni oltre 7 giorni. Le anomalie sono
    segnalate e le correzioni note sono documentate in [DECISIONS.md](DECISIONS.md).
@@ -101,13 +127,17 @@ ruff check . && ruff format --check .
 
 ## Aggiornare i dati
 
-La cache dell'universo curato è inclusa nel repository (aggiornata al **05/12/2026**, ultima quotazione
-03/12/2026). Per scaricare i prezzi più recenti:
+La cache dell'universo curato (20 ETF/ETC, l'indice S&P 500 TR e quattro tassi di cambio) è inclusa
+nel repository (aggiornata al **05/12/2026**, ultima quotazione 04/12/2026). Il workflow
+[`refresh-data.yml`](.github/workflows/refresh-data.yml) la aggiorna ogni sabato mattina: scarica i
+dati, verifica che provengano tutti da Yahoo Finance, esegue i test e fa commit solo se qualcosa è
+cambiato. Si può avviare anche a mano da **Actions → Aggiornamento dati → Run workflow**. Per
+aggiornare in locale:
 
 ```bash
 python scripts/refresh_data.py              # tutti gli strumenti
 python scripts/refresh_data.py SWDA.MI      # solo alcuni
-python scripts/make_sample_report.py        # rigenera docs/sample_report.pdf e docs/sample_tables.xlsx
+python scripts/make_sample_report.py        # rigenera i PDF e l'Excel di esempio in docs/
 ```
 
 Lo script verifica che ogni serie abbia almeno 3 anni di storia utilizzabile e sostituisce un file in
@@ -128,6 +158,10 @@ Molti fondi comuni italiani non sono su Yahoo Finance. Dalla pagina «Selezione 
 - separatore `;`, `,` o tabulazione; decimali con virgola o punto; date `gg/mm/aaaa` o `aaaa-mm-gg`;
 - righe di commento che iniziano con `#` e riga di intestazione facoltative.
 
+Lo stesso modulo accetta anche la serie di un **indice** (total return netto, lordo o di prezzo)
+da usare come benchmark, con la sua valuta: se non è in euro viene convertita con il cambio di
+Yahoo Finance.
+
 Un esempio del formato è in [`data/sample/esempio_fondo.csv`](data/sample/esempio_fondo.csv)
 (**dati sintetici**, solo per mostrare il formato). I fondi importati sono indicati come «Dati forniti
 dall'utente» e non sono verificati dall'app; con valori settimanali o mensili il confronto avviene a
@@ -144,8 +178,10 @@ quella frequenza.
 │   ├── data.py                 # download, cache, validazione, import CSV, allineamento
 │   ├── analysis.py             # orchestrazione: selezione -> risultati
 │   ├── metrics.py              # rendimento, rischio, drawdown, VaR/CVaR, rolling
-│   ├── benchmark.py            # tracking difference/error, beta, alpha, IR, capture
-│   ├── costs.py                # simulatore dei costi e break-even
+│   ├── benchmark.py            # tracking difference/error, beta, alpha, IR, capture, asincronia
+│   ├── robustness.py           # finestre 1-10 anni, anni solari, rolling 3 anni
+│   ├── costs.py                # simulatore dei costi, fiscalità italiana e break-even
+│   ├── kid.py                  # lettura assistita del KID (PRIIPs)
 │   ├── conclusion.py           # conclusione deterministica
 │   ├── scorecard.py            # scorecard illustrativa e sensibilità
 │   ├── regimes.py              # mesi di rialzo e ribasso
@@ -157,6 +193,7 @@ quella frequenza.
 │   └── ui.py                   # componenti e stato condivisi dell'interfaccia
 ├── scripts/                    # refresh_data.py · make_sample_report.py · take_screenshots.py
 ├── tests/                      # pytest (unitari, integrazione AppTest)
+├── .github/workflows/          # ci.yml (lint e test) · refresh-data.yml (dati settimanali)
 ├── data/cache/                 # prezzi in cache + manifest.json
 ├── data/sample/                # CSV di esempio (sintetico)
 ├── docs/                       # PDF ed Excel di esempio, screenshot, testi LinkedIn
@@ -175,18 +212,23 @@ quella frequenza.
 | Massimo drawdown | minimo di `P_t / max(P_s, s ≤ t) − 1`, con date di picco, minimo e recupero |
 | VaR / CVaR 95% | quantile storico al 5% e media dei rendimenti oltre tale soglia |
 | Tracking difference | differenza di CAGR tra strumento e benchmark |
-| Tracking error | deviazione standard dei rendimenti attivi × √252 |
+| Tracking difference stimata | pendenza della regressione di `ln(P_str / P_bmk)` sul tempo, riportata in termini annui (indice o chiusure non sincrone) |
+| Tracking error | deviazione standard dei rendimenti attivi × √252 (non stimato con chiusure non sincrone) |
 | Beta, alpha, R² | regressione OLS degli extra-rendimenti; alpha annualizzata |
 | Up / down capture | rapporto tra medie geometriche mensili nei mesi di rialzo / ribasso del benchmark |
 | Costi | simulazione mensile: TER pro rata, commissioni su ogni versamento e sul rimborso, metà spread in acquisto e in vendita |
+| Imposte (opzionali) | 26% × (1 − w) + 12,5% × w su proventi e plusvalenza finale; bollo 0,20% annuo; minusvalenze non compensate |
+| Robustezza | primato per CAGR e Sharpe su ogni finestra; anni solari completi; finestre mobili di 36 mesi |
 
 Le formule complete, le convenzioni e le scelte di progetto sono nella pagina **«Metodologia e
 limiti»** dell'app e in [DECISIONS.md](DECISIONS.md). Alcuni principi:
 
 - **Prezzi rettificati.** Il confronto tra ETF ad accumulazione e a distribuzione è omogeneo perché
   i dividendi sono considerati reinvestiti.
-- **Benchmark come proxy.** Le serie total return degli indici ufficiali non sono disponibili
-  gratuitamente: il riferimento è un ETF quotato, quindi include i suoi costi e i suoi errori di replica.
+- **Benchmark: proxy o indice.** Per la maggior parte delle categorie la serie total return
+  dell'indice non è disponibile gratuitamente: il riferimento predefinito è un ETF quotato, quindi
+  include i suoi costi e i suoi errori di replica. Per l'azionario USA è disponibile l'S&P 500 TR
+  (dividendi lordi): la tracking difference include allora anche la ritenuta sui dividendi.
 - **Nessun doppio conteggio del TER.** I prezzi storici sono già al netto del TER: il simulatore dei
   costi è prospettico e confronta gli strumenti a parità di rendimento lordo ipotizzato.
 - **Pari merito.** Migliore e peggiore sono determinati alla precisione mostrata; in caso di parità
@@ -199,7 +241,11 @@ limiti»** dell'app e in [DECISIONS.md](DECISIONS.md). Alcuni principi:
 - **Distorsione da sopravvivenza:** fondi chiusi o fusi non compaiono nei dati.
 - **Nessuna analisi qualitativa:** gestore, processo d'investimento, liquidità, replica fisica o
   sintetica, prestito titoli, rischio emittente e di controparte, criteri ESG.
-- **Imposte non modellate** (capital gain, imposta di bollo, fiscalità dei proventi).
+- **Fiscalità semplificata** (persona fisica, regime amministrato): non considera regime
+  dichiarativo, crediti d'imposta, compensazione delle minusvalenze; non sostituisce la verifica con
+  l'intermediario.
+- **Lettura del KID automatica:** può sbagliare con layout non standard; ogni valore va controllato
+  sul passaggio citato.
 - **Dati gratuiti** che possono contenere errori o ritardi; ISIN, TER e indici sono indicativi
   (verificati su justETF il 05/12/2026) e vanno controllati sul KID dell'emittente.
 - Il tasso privo di rischio predefinito (2,0%) è un'ipotesi segnaposto, modificabile.
@@ -215,15 +261,18 @@ limiti»** dell'app e in [DECISIONS.md](DECISIONS.md). Alcuni principi:
 ## Stack
 
 Python 3.12 · Streamlit · pandas · NumPy · SciPy · Plotly · yfinance · fpdf2 · matplotlib ·
-openpyxl · pytest (152 test, copertura 96%) · ruff · GitHub Actions.
+openpyxl · pypdf · pytest (182 test, copertura 95%) · ruff · GitHub Actions.
 
 ## Roadmap
 
-- Serie total return degli indici ufficiali come benchmark, ove disponibili con licenza adeguata.
-- Lettura assistita del KID (TER, costi di transazione, indicatore di rischio).
-- Modellazione delle imposte italiane su plusvalenze e proventi.
-- Analisi su finestre multiple (rolling) per la conclusione, oltre al periodo selezionato.
-- Universo più ampio con aggiornamento automatico programmato della cache.
+Realizzati nella versione 1.1: indice ufficiale come benchmark, lettura assistita del KID,
+fiscalità italiana, robustezza su più finestre, aggiornamento automatico della cache.
+
+- Indici total return netti per le altre categorie (MSCI, Bloomberg), con una fonte dati che ne
+  consenta l'uso.
+- Regime dichiarativo e compensazione delle minusvalenze nel simulatore fiscale.
+- Tracking error calcolato sul NAV ufficiale degli ETF invece che sui prezzi di borsa.
+- Universo più ampio (azionario Europa, small cap, obbligazionario globale coperto).
 
 ## Licenza
 
