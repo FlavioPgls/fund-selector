@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import pandas as pd
 import streamlit as st
 
 import bootstrap  # noqa: F401
 from fundselector import charts, ui
-from fundselector.formatting import fmt_pct
+from fundselector.conclusion import robustness_sentences
+from fundselector.formatting import fmt_date, fmt_number, fmt_pct
 from fundselector.metrics import METRIC_SPECS, drawdown_series, rolling_sharpe, rolling_volatility
 
 ui.page_header(
@@ -149,6 +151,51 @@ else:
                 reference=0.0,
             )
         )
+
+# ---------------------------------------------------------------------------
+# Robustness with respect to the period
+# ---------------------------------------------------------------------------
+st.subheader("Robustezza rispetto al periodo")
+rob = result.robustness
+if rob is None or len(rob.window_cagr) < 2:
+    st.info("La storia comune è troppo breve per confrontare più finestre temporali.")
+else:
+    st.caption(
+        "Le stesse misure ripetute sull'intera storia comune degli strumenti selezionati "
+        f"({fmt_date(rob.history_start)} – {fmt_date(rob.history_end)}), indipendentemente dal "
+        "periodo scelto: se il primo posto cambia da una finestra all'altra, il confronto dipende "
+        "dal periodo."
+    )
+    rows = {}
+    for name in rob.window_cagr.index:
+        row = {}
+        for label in rob.labels:
+            mark = ui.BEST_MARK if label in rob.leaders_return[name] else ""
+            row[styles[label].name] = fmt_pct(rob.window_cagr.loc[name, label]) + mark
+        row["Primo per Sharpe"] = ", ".join(rob.leaders_sharpe[name]) or "pari merito"
+        rows[name] = row
+    windows_table = pd.DataFrame.from_dict(rows, orient="index")
+    windows_table.index.name = "Finestra (fine all'ultima data)"
+    st.dataframe(windows_table, height="content")
+    st.caption("CAGR annualizzato per finestra; ▲ = rendimento più alto (al decimo di punto).")
+
+    summary = {}
+    for label in rob.labels:
+        entry = {}
+        if rob.calendar_wins is not None and len(rob.calendar_years) >= 2:
+            entry[f"Anni solari in testa ({rob.calendar_years[0]}–{rob.calendar_years[-1]})"] = (
+                fmt_number(rob.calendar_wins[label], 1).replace(",0", "")
+            )
+        if rob.rolling_share is not None and rob.rolling_windows >= 12:
+            entry[f"Finestre di 3 anni in testa (su {rob.rolling_windows})"] = fmt_pct(
+                rob.rolling_share[label], 0
+            )
+        summary[styles[label].name] = entry
+    summary_table = pd.DataFrame.from_dict(summary, orient="index")
+    if not summary_table.empty:
+        st.dataframe(summary_table, height="content")
+    for sentence in robustness_sentences(rob):
+        st.markdown(f"- {sentence}")
 
 st.page_link(
     ui.PAGE_BENCHMARK, label="Prosegui: Confronto vs benchmark", icon=":material/arrow_forward:"

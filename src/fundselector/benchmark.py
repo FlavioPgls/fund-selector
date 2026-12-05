@@ -4,6 +4,15 @@ Formulas (``r`` = instrument returns, ``b`` = benchmark returns, aligned):
 
 * Active return ``a = r - b`` per period.
 * Tracking error = ``std(a) * sqrt(ppy)``.
+* Estimated tracking difference (regression): OLS slope ``k`` of ``ln(P_i / P_b)`` on time
+  in years, expressed on the same scale as the CAGR difference:
+  ``(1 + CAGR_b) * (exp(k) - 1)``. It uses every observation, so it is barely affected by
+  the noise of the first and last prices (e.g. different closing times).
+* Asynchronous closes: when ``max(corr(r_t, b_t-1), corr(r_t-1, b_t))`` exceeds 0.15 the
+  instrument and the benchmark close at different times (for instance an ETF listed in
+  Milan and an index computed at the New York close). Daily active returns are then
+  dominated by the timing mismatch: tracking error and information ratio are reported as
+  not available and beta, alpha and R² are computed on monthly returns.
 * Tracking difference = ``CAGR(instrument) - CAGR(benchmark)`` (annualised, compound).
 * Beta, Jensen's alpha, R²: OLS regression of ``r - rf`` on ``b - rf`` per period;
   alpha is annualised linearly (``intercept * ppy``).
@@ -24,6 +33,9 @@ from scipy import stats
 from fundselector.config import TRADING_DAYS_PER_YEAR
 from fundselector.metrics import MetricSpec, cagr, periodic_risk_free
 
+ASYNC_THRESHOLD = 0.15
+MIN_MONTHS_FOR_REGRESSION = 6
+
 
 def active_returns(returns: pd.Series, bench_returns: pd.Series) -> pd.Series:
     """Per-period difference between instrument and benchmark returns."""
@@ -43,6 +55,39 @@ def tracking_error(
 def tracking_difference(prices: pd.Series, bench_prices: pd.Series) -> float:
     """Difference of annualised compound returns (instrument minus benchmark)."""
     return float(cagr(prices) - cagr(bench_prices))
+
+
+def tracking_difference_regression(prices: pd.Series, bench_prices: pd.Series) -> float:
+    """Annual drift of the price ratio estimated by OLS on every observation.
+
+    Returned on the scale of :func:`tracking_difference`: ``(1 + CAGR_b) * (exp(k) - 1)``
+    where ``k`` is the slope of ``ln(P_i / P_b)`` against time in years.
+    """
+    ratio = np.log((prices / bench_prices).to_numpy(dtype=float))
+    index = pd.DatetimeIndex(prices.index)
+    t = (index - index[0]).days.to_numpy(dtype=float) / 365.25
+    if len(ratio) < 3 or np.allclose(t[-1], 0.0):
+        return float("nan")
+    slope = np.polyfit(t, ratio, 1)[0]
+    return float((1.0 + cagr(bench_prices)) * np.expm1(slope))
+
+
+def lagged_correlation(returns: pd.Series, bench_returns: pd.Series) -> float:
+    """Highest correlation between one series and the other lagged by one period."""
+    forward = returns.corr(bench_returns.shift(1))
+    backward = returns.shift(1).corr(bench_returns)
+    values = [v for v in (forward, backward) if pd.notna(v)]
+    return float(max(values)) if values else float("nan")
+
+
+def asynchronous_labels(returns: pd.DataFrame, benchmark: str, instruments: list[str]) -> list[str]:
+    """Instruments whose closing times differ from the benchmark's (lag correlation > 0.15)."""
+    return [
+        name
+        for name in instruments
+        if name != benchmark
+        and lagged_correlation(returns[name], returns[benchmark]) > ASYNC_THRESHOLD
+    ]
 
 
 @dataclass(frozen=True)
@@ -109,6 +154,17 @@ def relative_performance(prices: pd.Series, bench_prices: pd.Series) -> pd.Serie
     return (prices / prices.iloc[0]) / (bench_prices / bench_prices.iloc[0]) * 100.0
 
 
+def smoothed_relative_performance(
+    prices: pd.Series, bench_prices: pd.Series, window: int
+) -> pd.Series:
+    """Relative performance averaged over the last ``window`` observations.
+
+    Used when instrument and benchmark close at different times: the daily ratio then
+    jumps around its trend and the moving average shows the trend itself.
+    """
+    return relative_performance(prices, bench_prices).rolling(window, min_periods=1).mean()
+
+
 def rolling_tracking_difference(
     prices: pd.Series, bench_prices: pd.Series, window: int = TRADING_DAYS_PER_YEAR
 ) -> pd.Series:
@@ -136,6 +192,15 @@ BENCHMARK_SPECS: tuple[MetricSpec, ...] = (
         "pct",
         True,
         "Differenza tra il rendimento annualizzato dello strumento e quello del benchmark.",
+    ),
+    MetricSpec(
+        "tracking_difference_reg",
+        "Tracking difference stimata",
+        "pct",
+        True,
+        "Andamento annuo del rapporto di prezzo strumento/benchmark stimato con una regressione "
+        "su tutte le osservazioni: poco sensibile ai prezzi di inizio e fine periodo e allo "
+        "sfasamento degli orari di chiusura.",
     ),
     MetricSpec(
         "tracking_error",
@@ -189,6 +254,13 @@ BENCHMARK_SPECS: tuple[MetricSpec, ...] = (
 )
 
 
+def benchmark_specs(include_estimated_td: bool) -> tuple[MetricSpec, ...]:
+    """Specs to display: the estimated tracking difference only when it adds information."""
+    if include_estimated_td:
+        return BENCHMARK_SPECS
+    return tuple(s for s in BENCHMARK_SPECS if s.key != "tracking_difference_reg")
+
+
 def benchmark_table(
     prices: pd.DataFrame,
     returns: pd.DataFrame,
@@ -197,27 +269,51 @@ def benchmark_table(
     rf_annual: float,
     periods_per_year: int = TRADING_DAYS_PER_YEAR,
     instruments: list[str] | None = None,
+    asynchronous: list[str] | None = None,
 ) -> pd.DataFrame:
-    """Relative metrics for each instrument; the benchmark itself gets NaN (n.d.)."""
+    """Relative metrics for each instrument; the benchmark itself gets NaN (n.d.).
+
+    ``asynchronous`` lists the instruments whose closing times differ from the benchmark's
+    (detected on the given returns when ``None``): their tracking error and information
+    ratio are not available and their regression uses monthly returns.
+    """
     names = instruments or [c for c in prices.columns if c != benchmark]
+    if asynchronous is None:
+        asynchronous = asynchronous_labels(returns, benchmark, names)
     rows: dict[str, dict[str, float]] = {}
     keys = [spec.key for spec in BENCHMARK_SPECS]
+    nan = float("nan")
     for name in names:
         if name == benchmark:
-            rows[name] = {key: float("nan") for key in keys}
+            rows[name] = {key: nan for key in keys}
             continue
-        reg = regression_stats(returns[name], returns[benchmark], rf_annual, periods_per_year)
         up, down = capture_ratios(monthly[name], monthly[benchmark])
-        rows[name] = {
+        row = {
             "tracking_difference": tracking_difference(prices[name], prices[benchmark]),
-            "tracking_error": tracking_error(returns[name], returns[benchmark], periods_per_year),
-            "beta": reg.beta,
-            "alpha": reg.alpha_annual,
-            "r_squared": reg.r_squared,
-            "information_ratio": information_ratio(
-                returns[name], returns[benchmark], periods_per_year
+            "tracking_difference_reg": tracking_difference_regression(
+                prices[name], prices[benchmark]
             ),
             "up_capture": up,
             "down_capture": down,
         }
+        if name in asynchronous:
+            enough = len(monthly) >= MIN_MONTHS_FOR_REGRESSION
+            reg = (
+                regression_stats(monthly[name], monthly[benchmark], rf_annual, 12)
+                if enough
+                else RegressionStats(nan, nan, nan)
+            )
+            row |= {"tracking_error": nan, "information_ratio": nan}
+        else:
+            reg = regression_stats(returns[name], returns[benchmark], rf_annual, periods_per_year)
+            row |= {
+                "tracking_error": tracking_error(
+                    returns[name], returns[benchmark], periods_per_year
+                ),
+                "information_ratio": information_ratio(
+                    returns[name], returns[benchmark], periods_per_year
+                ),
+            }
+        row |= {"beta": reg.beta, "alpha": reg.alpha_annual, "r_squared": reg.r_squared}
+        rows[name] = row
     return pd.DataFrame.from_dict(rows, orient="index", columns=keys)

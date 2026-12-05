@@ -27,8 +27,9 @@ from matplotlib.ticker import FuncFormatter, MaxNLocator
 
 from fundselector import config
 from fundselector.analysis import AnalysisResult
-from fundselector.benchmark import BENCHMARK_SPECS, relative_performance
+from fundselector.benchmark import benchmark_specs
 from fundselector.charts import SeriesStyle, build_styles
+from fundselector.conclusion import SECTION_HEADINGS
 from fundselector.formatting import (
     display_decimals,
     fmt_date,
@@ -81,6 +82,12 @@ _MARKERS = {
 }
 
 
+MAX_PDF_WARNINGS = 5
+PAGE_BOTTOM = 281.0  # mm: last usable line above the footer
+MIN_CHART_H = 34.0
+READING_GUIDE_MAX_Y = 238.0  # mm: below this the four-bullet guide still fits on page 1
+
+
 @dataclass
 class ReportInputs:
     """Everything the PDF needs beyond the analysis itself."""
@@ -92,6 +99,7 @@ class ReportInputs:
     cost_assumptions: str | None = None
     cost_paths: dict[str, pd.DataFrame] | None = None
     generated_at: datetime | None = None
+    taxed: bool = False
 
 
 # ---------------------------------------------------------------------------
@@ -211,15 +219,9 @@ def chart_risk_return(
 def chart_relative(
     result: AnalysisResult, styles: dict[str, SeriesStyle], w: float, h: float
 ) -> io.BytesIO:
-    others = [lab for lab in result.labels if lab != result.benchmark]
     with matplotlib.rc_context(_MPL_RC):
         fig, ax = _new_figure(w, h)
-        frame = pd.DataFrame(
-            {
-                lab: relative_performance(result.prices[lab], result.prices[result.benchmark])
-                for lab in others
-            }
-        )
+        frame, _ = result.relative_frame()
         _plot_lines(ax, frame, styles)
         ax.axhline(100, color="#9AA4B2", linewidth=0.8, label=f"{result.benchmark} (= 100)")  # type: ignore[attr-defined]
         ax.yaxis.set_major_formatter(_num_axis(1))  # type: ignore[attr-defined]
@@ -229,7 +231,11 @@ def chart_relative(
 
 
 def chart_costs(
-    paths: dict[str, pd.DataFrame], styles: dict[str, SeriesStyle], w: float, h: float
+    paths: dict[str, pd.DataFrame],
+    styles: dict[str, SeriesStyle],
+    w: float,
+    h: float,
+    taxed: bool = False,
 ) -> io.BytesIO:
     with matplotlib.rc_context(_MPL_RC):
         fig, ax = _new_figure(w, h)
@@ -240,7 +246,7 @@ def chart_costs(
             color="#9AA4B2",
             linestyle="--",
             linewidth=1.1,
-            label="Senza costi",
+            label="Senza costi né imposte" if taxed else "Senza costi",
         )  # type: ignore[attr-defined]
         for label, path in paths.items():
             style = styles[label]
@@ -426,15 +432,19 @@ def build_report(inputs: ReportInputs) -> bytes:
     pdf.paragraph(result.selection.category, size=11, color=MUTED_RGB)
     pdf.ln(2)
 
-    bench_label = result.benchmark + (
-        " (strumento esterno)" if result.benchmark_is_external else ""
-    )
+    if result.benchmark_is_index:
+        bench_role, bench_label = "Benchmark (indice ufficiale)", result.benchmark
+    else:
+        bench_role = "Benchmark (proxy)"
+        bench_label = result.benchmark + (
+            " (strumento esterno)" if result.benchmark_is_external else ""
+        )
     pdf.section("Sintesi")
     data_date = fmt_date(result.data_updated_at) if result.data_updated_at else "n.d."
     summary = [
         ["Voce", "Valore"],
         ["Strumenti confrontati", ", ".join(result.labels)],
-        ["Benchmark (proxy)", f"{bench_label} · {result.infos[result.benchmark].name}"],
+        [bench_role, f"{bench_label} · {result.infos[result.benchmark].name}"],
         [
             "Periodo analizzato",
             f"{result.period_text()} ({fmt_number(result.years, 1)} anni, dati {result.frequency_plural})",
@@ -460,6 +470,17 @@ def build_report(inputs: ReportInputs) -> bytes:
                     inst.isin or "n.d.",
                     fmt_ter(inst.ter),
                     inst.distribution,
+                ]
+            )
+        elif info.is_index:
+            ref_rows.append(
+                [
+                    label + role,
+                    info.name,
+                    info.provider or "n.d.",
+                    "–",
+                    "–",
+                    f"Indice, {info.index_type.lower()}",
                 ]
             )
         else:
@@ -498,8 +519,17 @@ def build_report(inputs: ReportInputs) -> bytes:
         size=7.6,
     )
     if result.warnings:
-        for warning in result.warnings:
+        shown = result.warnings[:MAX_PDF_WARNINGS]
+        for warning in shown:
             pdf.bullet(warning, size=7.4)
+        if len(result.warnings) > len(shown):
+            pdf.paragraph(
+                f"Altre {len(result.warnings) - len(shown)} note sui dati sono riportate "
+                "nell'applicazione.",
+                size=7.2,
+                style="I",
+                color=MUTED_RGB,
+            )
     else:
         pdf.paragraph(
             "Nessuna anomalia rilevata nelle serie del periodo (valori mancanti, prezzi non "
@@ -508,18 +538,20 @@ def build_report(inputs: ReportInputs) -> bytes:
             color=MUTED_RGB,
         )
 
-    pdf.section("Come leggere la scheda")
-    for line in (
-        "Pagina 2 – performance e rischio: tutte le metriche di rendimento, volatilità, drawdown e "
-        "rischio di coda, con i grafici di performance cumulata, drawdown e rischio/rendimento.",
-        "Pagina 3 – benchmark e costi: fedeltà al benchmark proxy (tracking difference ed error, "
-        "beta, capture ratio) e simulazione prospettica dell'impatto dei costi.",
-        "Pagina 4 – conclusione: sintesi per criterio generata con regole deterministiche, note "
-        "dell'analista, metodologia, limiti e avvertenze.",
-        "Tutti i valori descrivono il passato nel periodo indicato e dipendono dalla scelta del "
-        "periodo e del benchmark: non sono previsioni né raccomandazioni.",
-    ):
-        pdf.bullet(line, size=7.8)
+    # Reading guide only when it fits: page 1 must never spill over (the sheet has 4 pages).
+    if pdf.get_y() < READING_GUIDE_MAX_Y:
+        pdf.section("Come leggere la scheda")
+        for line in (
+            "Pagina 2 – performance e rischio: metriche di rendimento, volatilità, drawdown e "
+            "rischio di coda, con i grafici di performance cumulata, drawdown e rischio/rendimento.",
+            "Pagina 3 – benchmark e costi: fedeltà al benchmark (tracking difference, tracking "
+            "error, beta, capture ratio) e simulazione prospettica di costi e imposte.",
+            "Pagina 4 – conclusione: sintesi per criterio con regole deterministiche, robustezza "
+            "rispetto al periodo, note dell'analista, metodologia, limiti e avvertenze.",
+            "I valori descrivono il passato nel periodo indicato: non sono previsioni né "
+            "raccomandazioni.",
+        ):
+            pdf.bullet(line, size=7.8)
 
     # ---------------------------------------------------------------- page 2
     pdf.add_page()
@@ -555,26 +587,29 @@ def build_report(inputs: ReportInputs) -> bytes:
     others = [lab for lab in result.labels if lab != result.benchmark]
     if others:
         bench_cols = result.labels
-        rows, bold = _metric_rows(result, BENCHMARK_SPECS, result.bench, others, bench_cols)
+        specs = benchmark_specs(result.show_estimated_td)
+        rows, bold = _metric_rows(result, specs, result.bench, others, bench_cols)
         b_widths = (52, *([128 / len(bench_cols)] * len(bench_cols)))
         pdf.grid(rows, b_widths, size=7, bold_cells=bold)
         pdf.paragraph(
             "Rendimenti giornalieri allineati; capture ratio su rendimenti mensili. n.d. = non "
-            "applicabile (lo strumento coincide con il benchmark). " + config.BENCHMARK_PROXY_NOTE,
+            "applicabile o non stimabile. " + result.bench_note_short,
             size=6.8,
             style="I",
             color=MUTED_RGB,
         )
         y = pdf.get_y() + 1
+        rel_h = 54 if len(result.labels) <= 3 else 46
         pdf.chart(
-            chart_relative(result, styles, full_width, 54),
-            f"Performance relativa rispetto a {result.benchmark} (base 100)",
+            chart_relative(result, styles, full_width, rel_h),
+            f"Performance relativa rispetto a {result.benchmark} (base 100"
+            + (", media mobile di un mese)" if result.asynchronous else ")"),
             15,
             y,
             full_width,
-            54,
+            rel_h,
         )
-        pdf.set_y(y + 61)
+        pdf.set_y(y + rel_h + 7)
     else:
         pdf.paragraph(
             "Tutti gli strumenti coincidono con il benchmark: metriche relative non applicabili."
@@ -583,79 +618,135 @@ def build_report(inputs: ReportInputs) -> bytes:
     pdf.section("Impatto dei costi (simulazione prospettica)")
     if inputs.cost_table is not None and inputs.cost_paths:
         table = inputs.cost_table
+        taxed = inputs.taxed and "tax_impact" in table
+        third = ("Impatto imposte", "tax_impact") if taxed else ("% su lordo", "cost_impact_pct")
         cost_rows = [
-            ["Strumento", "TER", "Valore finale netto", "Impatto costi", "% su lordo", "Break-even"]
+            [
+                "Strumento",
+                "TER",
+                "Netto costi e imposte" if taxed else "Valore finale netto",
+                "Impatto costi",
+                third[0],
+                "Break-even",
+            ]
         ]
         for label in table.index:
+            third_value = table.loc[label, third[1]]
             cost_rows.append(
                 [
                     label,
                     fmt_pct(table.loc[label, "ter"], 2),
                     fmt_eur(table.loc[label, "final_net"], 0),
                     fmt_eur(table.loc[label, "cost_impact"], 0),
-                    fmt_pct(table.loc[label, "cost_impact_pct"], 1),
+                    fmt_eur(third_value, 0) if taxed else fmt_pct(third_value, 1),
                     "riferimento"
                     if table.loc[label, "gap_vs_best"] >= -0.5
                     else fmt_pct(table.loc[label, "breakeven"], 2),
                 ]
             )
         pdf.grid(cost_rows, (30, 22, 36, 32, 26, 34), size=7.2)
+        tax_text = (
+            "Fiscalità italiana stimata (persona fisica, regime amministrato): 26% su proventi e "
+            "plusvalenze, 12,5% sulla quota in titoli di Stato white list, bollo 0,20% annuo; "
+            "minusvalenze non compensate; l'ultimo punto della curva include l'imposta sulla "
+            "plusvalenza."
+            if taxed
+            else "Imposte non modellate."
+        )
         pdf.paragraph(
             f"Ipotesi: {inputs.cost_assumptions}. A parità di rendimento lordo; il TER non è applicato "
-            "ai rendimenti storici (i prezzi sono già al netto). Imposte non modellate. Break-even = "
-            "extra rendimento lordo annuo necessario per pareggiare lo strumento con il valore finale "
+            f"ai rendimenti storici (i prezzi sono già al netto). {tax_text} Break-even = extra "
+            "rendimento lordo annuo necessario per pareggiare lo strumento con il valore finale "
             "più alto.",
             size=6.8,
             style="I",
             color=MUTED_RGB,
         )
         y = pdf.get_y() + 1
-        if y + 61 > 281:
+        cost_h = min(54.0, PAGE_BOTTOM - y - 7)  # shrink the chart rather than add a page
+        if cost_h < MIN_CHART_H:
             pdf.add_page()
-            y = pdf.get_y()
+            y, cost_h = pdf.get_y(), 54.0
         pdf.chart(
-            chart_costs(inputs.cost_paths, styles, full_width, 54),
-            "Montante al netto dei costi (simulazione)",
+            chart_costs(inputs.cost_paths, styles, full_width, cost_h, taxed),
+            "Montante al netto di costi e imposte (simulazione)"
+            if taxed
+            else "Montante al netto dei costi (simulazione)",
             15,
             y,
             full_width,
-            54,
+            cost_h,
         )
-        pdf.set_y(y + 61)
+        pdf.set_y(y + cost_h + 7)
     else:
         pdf.paragraph("Simulazione dei costi non disponibile.")
 
     # ---------------------------------------------------------------- page 4
+    # The conclusion is editable: pick the largest type size that keeps it on one page.
+    level = next(
+        (lvl for lvl in range(len(PAGE4_LEVELS)) if _page4_fits(inputs, lvl)),
+        len(PAGE4_LEVELS) - 1,
+    )
     pdf.add_page()
+    _write_page4(pdf, inputs, level)
+    return bytes(pdf.output())
+
+
+# (paragraph, bullet, heading, methodology, blank line, disclaimer) sizes, from the most to
+# the least airy
+PAGE4_LEVELS: tuple[tuple[float, float, float, float, float, float], ...] = (
+    (8.5, 8.3, 8.8, 7.6, 1.2, 7.4),
+    (8.1, 7.9, 8.6, 7.3, 0.9, 7.4),
+    (7.7, 7.5, 8.3, 7.0, 0.6, 7.2),
+    (7.3, 7.1, 8.0, 6.7, 0.4, 7.0),
+    (7.0, 6.9, 7.8, 6.5, 0.3, 6.8),
+    (6.8, 6.7, 7.6, 6.3, 0.2, 6.6),
+)
+
+
+def _write_page4(pdf: _SheetPDF, inputs: ReportInputs, level: int) -> None:
+    para, bullet, heading, small, gap, legal = PAGE4_LEVELS[level]
     pdf.section("Conclusione")
     for block in inputs.conclusion_text.strip().split("\n"):
         line = block.strip()
         if not line:
-            pdf.ln(1.2)
+            pdf.ln(gap)
         elif line.startswith("•"):
-            pdf.bullet(line.lstrip("• ").strip())
-        elif line in ("Evidenze per criterio", "Limiti") or line.startswith("Per quale criterio"):
-            pdf.paragraph(line, size=8.8, style="B", color=NAVY_RGB)
+            pdf.bullet(line.lstrip("• ").strip(), size=bullet)
+        elif line in SECTION_HEADINGS:
+            pdf.paragraph(line, size=heading, style="B", color=NAVY_RGB)
         else:
-            pdf.paragraph(line)
+            pdf.paragraph(line, size=para)
     if inputs.notes.strip():
         pdf.section("Note dell'analista")
-        pdf.paragraph(inputs.notes.strip())
+        pdf.paragraph(inputs.notes.strip(), size=para)
 
     pdf.section("Metodologia in sintesi")
-    for item in METHOD_SUMMARY:
-        pdf.bullet(item, size=7.6)
-    pdf.section("Limiti e disclaimer")
-    for item in LIMITS:
-        pdf.bullet(item, size=7.6)
+    for item in _method_summary(inputs):
+        pdf.bullet(item, size=small)
+    pdf.section("Avvertenze")
+    for item in _warnings_summary(inputs):
+        pdf.bullet(item, size=small)
     pdf.ln(1)
     pdf.set_fill_color(*LIGHT_RGB)
-    pdf.set_font("DejaVu", "", 7.4)
+    pdf.set_font("DejaVu", "", legal)
     pdf.multi_cell(
-        0, 3.9, config.DISCLAIMER, fill=True, padding=2.5, new_x=XPos.LMARGIN, new_y=YPos.NEXT
+        0,
+        legal * 0.527,
+        config.DISCLAIMER,
+        fill=True,
+        padding=2.5,
+        new_x=XPos.LMARGIN,
+        new_y=YPos.NEXT,
     )
 
-    return bytes(pdf.output())
+
+def _page4_fits(inputs: ReportInputs, level: int) -> bool:
+    """Lay page 4 out on a scratch document and check that it stays on one page."""
+    scratch = _SheetPDF("", inputs.result.uses_synthetic)
+    scratch.add_page()
+    _write_page4(scratch, inputs, level)
+    return scratch.page_no() == 1
 
 
 def _source_text(result: AnalysisResult) -> str:
@@ -667,24 +758,53 @@ def _source_text(result: AnalysisResult) -> str:
     return text
 
 
-METHOD_SUMMARY: tuple[str, ...] = (
-    "Prezzi di chiusura rettificati per dividendi (rendimento totale), allineati sulle date comuni "
-    "a tutti gli strumenti; rendimenti semplici giornalieri e mensili (mesi solari completi).",
-    "CAGR su tempo di calendario; volatilità = deviazione standard × √252; Sharpe e Sortino su "
-    "media aritmetica degli extra-rendimenti rispetto al tasso privo di rischio ipotizzato.",
-    "Massimo drawdown con date di picco, minimo e recupero; VaR e CVaR storici al 95%.",
-    "Tracking difference = differenza di CAGR; tracking error = dev. standard dei rendimenti attivi "
-    "× √252; beta, alpha di Jensen e R² da regressione OLS degli extra-rendimenti; up/down capture "
-    "su medie geometriche mensili.",
-    "Simulatore dei costi prospettico e deterministico a parità di rendimento lordo: TER prelevato "
-    "pro rata mensile, commissioni di sottoscrizione/rimborso, negoziazione fissa e metà spread.",
-    "Conclusione generata con regole deterministiche (stessi dati, stesso testo), modificabile.",
-)
+def _method_summary(inputs: ReportInputs) -> list[str]:
+    result = inputs.result
+    items = [
+        "Prezzi di chiusura rettificati per dividendi (rendimento totale), allineati sulle date "
+        "comuni a tutti gli strumenti; serie in valuta estera convertite in euro.",
+        "CAGR su tempo di calendario; volatilità = deviazione standard × √252; Sharpe e Sortino "
+        "su media aritmetica degli extra-rendimenti; drawdown con date; VaR e CVaR storici al 95%.",
+        "Tracking difference = differenza di CAGR (e stima per regressione del rapporto di "
+        "prezzo); tracking error = dev. standard dei rendimenti attivi × √252; beta, alpha e R² "
+        "da regressione OLS; up/down capture su medie geometriche mensili.",
+        "Robustezza: le misure sono ripetute su finestre di 1, 3, 5 e 10 anni, sugli anni solari "
+        "completi e su finestre mobili di 3 anni dell'intera storia comune.",
+        "Simulatore dei costi prospettico e deterministico a parità di rendimento lordo: TER pro "
+        "rata mensile, commissioni di ingresso e uscita, negoziazione fissa e metà spread"
+        + (
+            "; fiscalità italiana semplificata (26% / 12,5%, bollo 0,20%)." if inputs.taxed else "."
+        ),
+        "Conclusione generata con regole deterministiche (stessi dati, stesso testo), modificabile.",
+    ]
+    if result.asynchronous:
+        items.insert(
+            3,
+            "Con orari di chiusura diversi tra strumento e benchmark (correlazione con il giorno "
+            "precedente > 0,15) tracking error e information ratio non sono stimati.",
+        )
+    return items
 
-LIMITS: tuple[str, ...] = (
-    "Analisi storica, non previsione: i rendimenti passati non sono indicativi di quelli futuri.",
-    "Il benchmark è un ETF di riferimento (proxy), non l'indice ufficiale.",
-    "Storia breve per alcuni strumenti; distorsione da sopravvivenza (fondi chiusi o fusi non presenti).",
-    "Nessuna analisi qualitativa: gestore, processo, liquidità, replica fisica o sintetica, rischio "
-    "emittente/controparte, ESG. Imposte non considerate.",
-)
+
+def _warnings_summary(inputs: ReportInputs) -> list[str]:
+    result = inputs.result
+    bench = (
+        "Benchmark: indice ufficiale, con orari di chiusura e trattamento dei dividendi propri "
+        "(il disclaimer qui sotto descrive la configurazione predefinita, con benchmark proxy)."
+        if result.benchmark_is_index
+        else "Il benchmark è un ETF di riferimento (proxy), non l'indice ufficiale."
+    )
+    taxes = (
+        "Fiscalità stimata con regole semplificate: non sostituisce la verifica con "
+        "l'intermediario."
+        if inputs.taxed
+        else "Imposte non considerate."
+    )
+    return [
+        "Analisi storica, non previsione: i rendimenti passati non sono indicativi di quelli "
+        "futuri. Storia breve per alcuni strumenti; possibile distorsione da sopravvivenza (fondi "
+        "chiusi o fusi non presenti).",
+        f"{bench} {taxes}",
+        "Nessuna analisi qualitativa: gestore, processo, liquidità, replica fisica o sintetica, "
+        "rischio emittente/controparte, ESG.",
+    ]

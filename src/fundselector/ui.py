@@ -18,8 +18,10 @@ import streamlit as st
 from fundselector import config
 from fundselector.analysis import AnalysisResult, InstrumentRef, Selection, analyse
 from fundselector.charts import SeriesStyle, build_styles
+from fundselector.costs import CostParams, TaxParams
 from fundselector.data import DataError, cache_status
 from fundselector.formatting import fmt_date, fmt_number, fmt_pct, format_metric
+from fundselector.kid import KidData, read_kid
 from fundselector.metrics import MetricSpec
 
 logger = logging.getLogger(__name__)
@@ -149,6 +151,7 @@ def init_state() -> None:
         "p_custom_names": {},
         "p_csv_series": {},
         "p_csv_synthetic": [],
+        "p_csv_meta": {},
         "p_bench_mode": "categoria",
         "p_bench_label": "",
         "p_period": config.DEFAULT_PERIOD,
@@ -168,6 +171,9 @@ def label_to_ref(label: str) -> InstrumentRef:
     for inst in config.UNIVERSE:
         if inst.short == label:
             return InstrumentRef.curated(inst.ticker)
+    for index in config.INDICES:
+        if index.short == label:
+            return InstrumentRef.index(index.ticker)
     return InstrumentRef.yahoo(label)
 
 
@@ -187,6 +193,7 @@ def build_selection_from_state() -> Selection | None:
     refs = [label_to_ref(lab) for lab in labels]
     needed_csv = {r.label for r in [*refs, bench] if r.kind == "csv"}
     csv_series = {k: v for k, v in st.session_state["p_csv_series"].items() if k in needed_csv}
+    csv_meta = {k: v for k, v in st.session_state["p_csv_meta"].items() if k in needed_csv}
     start = st.session_state["p_custom_start"]
     end = st.session_state["p_custom_end"]
     return Selection(
@@ -199,6 +206,7 @@ def build_selection_from_state() -> Selection | None:
         risk_free=float(st.session_state["p_rf_pct"]) / 100.0,
         csv_series=csv_series,
         synthetic_csv=tuple(sorted(set(st.session_state["p_csv_synthetic"]) & needed_csv)),
+        csv_meta=csv_meta,
     )
 
 
@@ -267,9 +275,12 @@ def styles_for(result: AnalysisResult) -> dict[str, SeriesStyle]:
 def analysis_context(result: AnalysisResult) -> None:
     """One-line recap of what is being analysed, plus data warnings."""
     synthetic_banner(result)
-    bench_txt = (
-        f"{result.benchmark} (proxy esterno)" if result.benchmark_is_external else result.benchmark
-    )
+    if result.benchmark_is_index:
+        bench_txt = f"{result.benchmark} (indice ufficiale)"
+    elif result.benchmark_is_external:
+        bench_txt = f"{result.benchmark} (proxy esterno)"
+    else:
+        bench_txt = result.benchmark
     st.caption(
         f"**{result.selection.category}** · strumenti: {', '.join(result.labels)} · benchmark: "
         f"{bench_txt} · periodo {result.period_text()} ({fmt_number(result.years, 1)} anni) · "
@@ -350,13 +361,28 @@ def table_legend() -> None:
 # ---------------------------------------------------------------------------
 # Cost simulator inputs (shared by the Costs page and the PDF page)
 # ---------------------------------------------------------------------------
+DIST_COLUMN = "Proventi distribuiti (% annuo)"
+WHITELIST_COLUMN = "Titoli di Stato white list (%)"
+TAX_COLUMNS = (DIST_COLUMN, WHITELIST_COLUMN)
 COST_COLUMNS = (
     "TER (%)",
     "Sottoscrizione (%)",
     "Rimborso (%)",
     "Negoziazione (€/operazione)",
     "Spread denaro-lettera (pb)",
+    *TAX_COLUMNS,
 )
+
+
+@st.cache_data(show_spinner=False, max_entries=20)
+def read_kid_cached(content: bytes) -> KidData:
+    """Read a KID once per uploaded file (the bytes are the cache key)."""
+    return read_kid(content)
+
+
+def cost_tax_from_state() -> bool:
+    """Whether the user asked to include Italian taxation in the cost simulator."""
+    return bool(st.session_state.get("p_cost_tax", False))
 
 
 def cost_common_from_state() -> dict[str, float]:
@@ -375,12 +401,17 @@ def _default_cost_row(label: str, result: AnalysisResult) -> dict[str, float]:
     info = result.infos.get(label)
     is_fund = info is not None and info.ticker == "CSV"
     ter = info.ter if info is not None else None
+    inst = info.instrument if info is not None else None
+    distributing = inst is not None and inst.distribution != config.ACC
+    dist_yield = info.distribution_yield if info is not None else None
     return {
         "TER (%)": float("nan") if ter is None else round(ter * 100, 4),
         "Sottoscrizione (%)": 0.0,
         "Rimborso (%)": 0.0,
         "Negoziazione (€/operazione)": 0.0 if is_fund else config.DEFAULT_TRADE_FEE_EUR,
         "Spread denaro-lettera (pb)": 0.0 if is_fund else config.DEFAULT_SPREAD_BPS,
+        DIST_COLUMN: round(dist_yield * 100, 2) if distributing and dist_yield else 0.0,
+        WHITELIST_COLUMN: 100.0 if inst is not None and inst.category == config.CAT_GOV else 0.0,
     }
 
 
@@ -396,34 +427,49 @@ def cost_rows_from_state(result: AnalysisResult) -> pd.DataFrame:
     return frame
 
 
+def _number(row: pd.Series, column: str) -> float:
+    value = row.get(column, 0.0)
+    return 0.0 if value is None or pd.isna(value) else float(value)
+
+
+def build_cost_params(
+    common: dict[str, float], rows: pd.DataFrame, taxed: bool = False
+) -> tuple[dict[str, CostParams], list[str]]:
+    """Simulator inputs for every row of the cost editor, plus the labels without a TER."""
+    params: dict[str, CostParams] = {}
+    missing_ter: list[str] = []
+    for label, row in rows.iterrows():
+        if pd.isna(row["TER (%)"]):
+            missing_ter.append(str(label))
+        params[str(label)] = CostParams(
+            initial=common["initial"],
+            monthly=common["monthly"],
+            years=int(common["years"]),
+            gross_return=common["gross_pct"] / 100.0,
+            ter=_number(row, "TER (%)") / 100.0,
+            entry_fee=_number(row, "Sottoscrizione (%)") / 100.0,
+            exit_fee=_number(row, "Rimborso (%)") / 100.0,
+            trade_fee=_number(row, "Negoziazione (€/operazione)"),
+            spread_bps=_number(row, "Spread denaro-lettera (pb)"),
+            distribution_yield=_number(row, DIST_COLUMN) / 100.0 if taxed else 0.0,
+            tax=TaxParams(whitelist_share=_number(row, WHITELIST_COLUMN) / 100.0)
+            if taxed
+            else None,
+        )
+    return params, missing_ter
+
+
 def compute_costs(
-    result: AnalysisResult, common: dict[str, float], rows: pd.DataFrame
+    result: AnalysisResult, common: dict[str, float], rows: pd.DataFrame, taxed: bool = False
 ) -> tuple[pd.DataFrame, dict[str, Any], str, list[str]]:
     """Run the simulator for every instrument.
 
     Returns the summary table, the simulation results, a one-line description of the
     assumptions and the labels whose TER is missing (treated as 0 and flagged).
     """
-    from fundselector.costs import CostParams, compare
+    from fundselector.costs import compare
 
-    params: dict[str, CostParams] = {}
-    missing_ter: list[str] = []
-    for label, row in rows.iterrows():
-        ter = row["TER (%)"]
-        if pd.isna(ter):
-            missing_ter.append(str(label))
-            ter = 0.0
-        params[str(label)] = CostParams(
-            initial=common["initial"],
-            monthly=common["monthly"],
-            years=int(common["years"]),
-            gross_return=common["gross_pct"] / 100.0,
-            ter=float(ter) / 100.0,
-            entry_fee=float(row["Sottoscrizione (%)"] or 0.0) / 100.0,
-            exit_fee=float(row["Rimborso (%)"] or 0.0) / 100.0,
-            trade_fee=float(row["Negoziazione (€/operazione)"] or 0.0),
-            spread_bps=float(row["Spread denaro-lettera (pb)"] or 0.0),
-        )
+    params, missing_ter = build_cost_params(common, rows, taxed)
     table, sims = compare(params)
     from fundselector.formatting import fmt_eur
 
@@ -432,4 +478,6 @@ def compute_costs(
         f"{fmt_eur(common['initial'], 0)} iniziali{pac}, orizzonte {int(common['years'])} anni, "
         f"rendimento lordo ipotizzato {fmt_pct(common['gross_pct'] / 100.0)}"
     )
+    if taxed:
+        assumptions += ", fiscalità italiana inclusa (persona fisica, regime amministrato)"
     return table, sims, assumptions, missing_ter

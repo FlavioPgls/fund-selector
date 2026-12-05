@@ -18,6 +18,8 @@ from fundselector import config
 FORMAT = "fund-selector-config"
 VERSION = 1
 
+BENCH_MODES = ("categoria", "indice", "selezionato", "personalizzato")
+
 PERSISTED_KEYS = (
     "p_category",
     "p_labels",
@@ -29,6 +31,7 @@ PERSISTED_KEYS = (
     "p_rf_pct",
     "p_cost_common",
     "p_cost_rows",
+    "p_cost_tax",
 )
 
 
@@ -56,12 +59,15 @@ def config_to_json(state: dict[str, Any]) -> str:
         for label, series in state.get("p_csv_series", {}).items()
     }
     payload["csv_synthetic"] = list(state.get("p_csv_synthetic", []))
+    payload["csv_meta"] = {
+        label: dict(meta) for label, meta in (state.get("p_csv_meta") or {}).items()
+    }
     return json.dumps(payload, ensure_ascii=False, indent=2)
 
 
 def config_from_json(text: str | bytes) -> dict[str, Any]:
     """Parse and validate a configuration; return the ``p_*`` keys to restore."""
-    from fundselector.analysis import InstrumentRef
+    from fundselector.analysis import CSV_SERIES_TYPES, SERIES_FUND, InstrumentRef
 
     try:
         payload = json.loads(text)
@@ -100,4 +106,16 @@ def config_from_json(text: str | bytes) -> dict[str, Any]:
     state["p_custom_names"] = names
     state["p_csv_series"] = csv_series
     state["p_csv_synthetic"] = [str(x) for x in payload.get("csv_synthetic") or []]
+    csv_meta: dict[str, dict[str, str]] = {}
+    for label, meta in (payload.get("csv_meta") or {}).items():
+        currency = str(meta.get("currency", "EUR"))
+        series_type = str(meta.get("series_type", SERIES_FUND))
+        if currency not in config.SUPPORTED_CURRENCIES:
+            raise ValueError(f"Valuta non supportata per «{label}»: {currency}.")
+        if series_type not in CSV_SERIES_TYPES:
+            raise ValueError(f"Tipo di serie non valido per «{label}».")
+        csv_meta[str(label)] = {"currency": currency, "series_type": series_type}
+    state["p_csv_meta"] = csv_meta
+    if state.get("p_bench_mode", "categoria") not in BENCH_MODES:
+        raise ValueError("Modalità del benchmark non riconosciuta nella configurazione.")
     return state

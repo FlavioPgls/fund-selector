@@ -10,7 +10,7 @@ import streamlit as st
 
 import bootstrap  # noqa: F401
 from fundselector import config, ui
-from fundselector.analysis import KIND_CSV, InstrumentRef
+from fundselector.analysis import CSV_SERIES_TYPES, KIND_CSV, SERIES_FUND, InstrumentRef
 from fundselector.data import (
     DataError,
     clean_series,
@@ -57,13 +57,29 @@ def add_to_selection(label: str) -> None:
     state.pop("w_labels", None)
 
 
+def csv_index_labels() -> list[str]:
+    """CSV series declared as official indices (usable only as benchmark)."""
+    return [
+        label
+        for label, meta in state["p_csv_meta"].items()
+        if meta.get("series_type", SERIES_FUND) != SERIES_FUND and label in state["p_custom"]
+    ]
+
+
 def describe(label: str) -> str:
     inst = next((i for i in config.UNIVERSE if i.short == label), None)
     if inst is not None:
         return f"{label} · {inst.name}"
+    index = next((i for i in config.INDICES if i.short == label), None)
+    if index is not None:
+        return f"{label} · {index.name}, in {index.currency} convertito in EUR"
     name = state["p_custom_names"].get(label, label)
     ref = state["p_custom"].get(label)
     if ref is not None and ref.kind == KIND_CSV:
+        meta = state["p_csv_meta"].get(label, {})
+        series_type = meta.get("series_type", SERIES_FUND)
+        if series_type != SERIES_FUND:
+            return f"{label} · indice da CSV ({series_type.lower()}, {meta.get('currency', 'EUR')})"
         return f"{label} · {config.USER_DATA_LABEL} (CSV)"
     return f"{label} · {name} (ticker personalizzato)"
 
@@ -74,18 +90,21 @@ def describe(label: str) -> str:
 with st.expander("Stato e aggiornamento dei dati", icon=":material/database:"):
     st.caption(ui.data_status_text())
     st.markdown(
-        "I prezzi sono letti dalla cache locale (`data/cache/`). L'aggiornamento scarica da Yahoo "
-        "Finance l'intera storia dei 20 strumenti dell'universo; richiede circa un minuto."
+        "I prezzi sono letti dalla cache locale (`data/cache/`), aggiornata ogni settimana da un "
+        "processo automatico. L'aggiornamento manuale scarica da Yahoo Finance l'intera storia "
+        f"dei {len(config.UNIVERSE)} strumenti dell'universo, degli indici ufficiali e dei cambi "
+        "usati per la conversione in euro; richiede circa un minuto."
     )
     if st.button("Aggiorna i dati da Yahoo Finance", icon=":material/refresh:"):
         progress = st.progress(0.0, text="Download in corso…")
         failures: list[str] = []
-        for n, inst in enumerate(config.UNIVERSE, start=1):
+        tickers = config.curated_tickers()
+        for n, ticker in enumerate(tickers, start=1):
             try:
-                get_series(inst.ticker, refresh=True)
+                get_series(ticker, refresh=True)
             except DataError as exc:
-                failures.append(f"{inst.ticker}: {exc}")
-            progress.progress(n / len(config.UNIVERSE), text=f"Scaricato {inst.ticker}")
+                failures.append(f"{ticker}: {exc}")
+            progress.progress(n / len(tickers), text=f"Scaricato {ticker}")
         progress.empty()
         st.cache_data.clear()
         if failures:
@@ -106,7 +125,10 @@ category: str = state["w_category"]
 state["p_category"] = category
 
 curated = [i.short for i in config.instruments_in(category)]
-options = curated + [label for label in state["p_custom"] if label not in curated]
+index_csv = set(csv_index_labels())
+options = curated + [
+    label for label in state["p_custom"] if label not in curated and label not in index_csv
+]
 state["p_labels"] = [label for label in state["p_labels"] if label in options]
 if "w_labels" in state:
     state["w_labels"] = [label for label in state["w_labels"] if label in options]
@@ -192,6 +214,11 @@ with tab_ticker:
         known = config.get_instrument(ref.ticker)
         if not symbol.strip():
             st.warning("Inserisci un simbolo.")
+        elif config.get_index(ref.ticker) is not None or ref.ticker in config.FX_TICKERS.values():
+            st.info(
+                f"{ref.ticker} è un indice o un cambio già gestito dall'app: gli indici ufficiali "
+                "si scelgono come benchmark nella sezione 3."
+            )
         elif known is not None:
             st.info(
                 f"{known.short} è già nell'universo verificato (categoria «{known.category}»): "
@@ -212,11 +239,20 @@ with tab_ticker:
                     f"Aggiunto {ref.label} · {meta.name} · valuta {meta.currency or 'n.d.'} · "
                     f"storia dal {fmt_date(cleaned.index[0])} ({history_years(cleaned):.1f} anni)."
                 )
-                if meta.currency and meta.currency.upper() != "EUR":
-                    st.warning(
-                        f"Lo strumento è quotato in {meta.currency}: il confronto con strumenti "
-                        "in euro include l'effetto del cambio."
-                    )
+                code = config.normalise_currency(meta.currency)
+                if code and code != "EUR":
+                    if code in config.FX_TICKERS:
+                        st.info(
+                            f"Lo strumento è quotato in {meta.currency}: nell'analisi la serie è "
+                            f"convertita in euro con il cambio {config.FX_TICKERS[code]}.",
+                            icon=":material/currency_exchange:",
+                        )
+                    else:
+                        st.warning(
+                            f"Lo strumento è quotato in {meta.currency}, valuta non convertibile "
+                            "dall'app: il confronto con strumenti in euro include l'effetto del "
+                            "cambio."
+                        )
                 if history_years(cleaned) < config.MIN_HISTORY_YEARS:
                     st.warning(
                         "La storia disponibile è inferiore a 3 anni: il periodo comune sarà breve."
@@ -227,9 +263,11 @@ with tab_ticker:
 
 with tab_csv:
     st.markdown(
-        "Per fondi comuni non quotati su Yahoo Finance: file con una colonna **data** e una colonna "
-        "**valore quota (NAV)**. Separatore `,` o `;`, decimali con virgola o punto, date "
-        "`gg/mm/aaaa` o `aaaa-mm-gg`. Lo strumento sarà indicato come *Dati forniti dall'utente*."
+        "Per fondi comuni non quotati su Yahoo Finance, oppure per un **indice ufficiale** da usare "
+        "come benchmark (ad esempio l'export dei valori di fine giornata dal sito del fornitore "
+        "dell'indice): file con una colonna **data** e una colonna **valore**. Separatore `,` o "
+        "`;`, decimali con virgola o punto, date `gg/mm/aaaa` o `aaaa-mm-gg`. La serie sarà "
+        "indicata come *Dati forniti dall'utente*."
     )
     sample_path = config.SAMPLE_DIR / "esempio_fondo.csv"
     if sample_path.exists():
@@ -242,15 +280,30 @@ with tab_csv:
         )
     with st.form("add_csv", clear_on_submit=True):
         fund_name = st.text_input(
-            "Nome breve del fondo", max_chars=24, placeholder="es. Fondo Azionario A"
+            "Nome breve", max_chars=24, placeholder="es. Fondo Azionario A, MSCI World NR"
+        )
+        f1, f2 = st.columns([2, 1])
+        series_type = f1.selectbox(
+            "Contenuto del file",
+            CSV_SERIES_TYPES,
+            help=(
+                "Un indice ufficiale viene usato solo come benchmark. Per gli ETF azionari UCITS "
+                "il riferimento corretto è di norma la versione total return netta (NR)."
+            ),
+        )
+        csv_currency = f2.selectbox(
+            "Valuta della serie",
+            config.SUPPORTED_CURRENCIES,
+            help="Le serie in valuta estera sono convertite in euro con il cambio di Yahoo Finance.",
         )
         upload = st.file_uploader("File CSV", type=["csv", "txt"])
-        submitted_csv = st.form_submit_button("Importa il fondo", icon=":material/upload:")
+        submitted_csv = st.form_submit_button("Importa la serie", icon=":material/upload:")
     if submitted_csv:
         name = (fund_name or "").strip()
         reserved = {i.short for i in config.UNIVERSE}
+        reserved |= {i.short for i in config.INDICES}
         if not name:
-            st.warning("Indica un nome breve per il fondo.")
+            st.warning("Indica un nome breve per la serie.")
         elif name in reserved or (
             name in state["p_custom"] and state["p_custom"][name].kind != KIND_CSV
         ):
@@ -265,20 +318,39 @@ with tab_csv:
                 st.error(str(exc))
             else:
                 ref = InstrumentRef.csv(name)
+                is_index = series_type != SERIES_FUND
                 state["p_custom"][ref.label] = ref
                 state["p_custom_names"][ref.label] = f"{name} ({config.USER_DATA_LABEL})"
                 state["p_csv_series"][ref.label] = series
+                state["p_csv_meta"][ref.label] = {
+                    "currency": csv_currency,
+                    "series_type": series_type,
+                }
                 synthetic = set(state["p_csv_synthetic"])
                 if csv_declares_synthetic(content):
                     synthetic.add(ref.label)
                 else:
                     synthetic.discard(ref.label)
                 state["p_csv_synthetic"] = sorted(synthetic)
-                add_to_selection(ref.label)
+                if is_index:
+                    state["p_labels"] = [lab for lab in state["p_labels"] if lab != ref.label]
+                    state["p_bench_mode"], state["p_bench_label"] = "indice", ref.label
+                    for key in ("w_labels", "w_bench_mode", "w_bench_label"):
+                        state.pop(key, None)
+                else:
+                    add_to_selection(ref.label)
+                kind = "valori dell'indice" if is_index else "valori quota"
                 st.success(
-                    f"Importato «{name}»: {len(series)} valori quota dal {fmt_date(series.index[0])} "
-                    f"al {fmt_date(series.index[-1])}."
+                    f"Importato «{name}»: {len(series)} {kind} dal {fmt_date(series.index[0])} "
+                    f"al {fmt_date(series.index[-1])}"
+                    + (", impostato come benchmark (sezione 3)." if is_index else ".")
                 )
+                if series_type == config.INDEX_PRICE:
+                    st.warning(
+                        "Un indice di prezzo non include i dividendi: il confronto con serie "
+                        "rettificate per i dividendi non è omogeneo. Se disponibile, usa la "
+                        "versione total return."
+                    )
                 for warning in warnings:
                     st.warning(warning)
                 if ref.label in synthetic:
@@ -292,6 +364,7 @@ if state["p_custom"] and st.button("Rimuovi gli strumenti aggiunti", icon=":mate
     state["p_custom_names"] = {}
     state["p_csv_series"] = {}
     state["p_csv_synthetic"] = []
+    state["p_csv_meta"] = {}
     state["p_labels"] = [lab for lab in state["p_labels"] if lab not in removed]
     if state["p_bench_label"] in removed:
         state["p_bench_mode"], state["p_bench_label"] = "categoria", ""
@@ -305,21 +378,32 @@ if state["p_custom"] and st.button("Rimuovi gli strumenti aggiunti", icon=":mate
 st.subheader("3. Benchmark di riferimento")
 default_bench = config.get_instrument(config.default_benchmark(category))
 assert default_bench is not None
+index_options = [i.short for i in config.indices_for(category)] + csv_index_labels()
 modes = {
-    "categoria": f"Riferimento della categoria: {default_bench.short} ({default_bench.index})",
+    "categoria": f"ETF di riferimento della categoria: {default_bench.short} ({default_bench.index})",
+    "indice": "Indice ufficiale (total return, convertito in euro)",
     "selezionato": "Uno degli strumenti selezionati",
     "personalizzato": "Altro strumento (universo, ticker o CSV aggiunti)",
 }
+if not index_options:
+    modes.pop("indice")
+    if state["p_bench_mode"] == "indice":
+        state["p_bench_mode"], state["p_bench_label"] = "categoria", ""
+        state.pop("w_bench_mode", None)
+if state.get("w_bench_mode") not in modes:
+    state.pop("w_bench_mode", None)
 seed("w_bench_mode", "p_bench_mode")
 st.radio("Benchmark", list(modes), key="w_bench_mode", format_func=modes.__getitem__)
 mode = state["w_bench_mode"]
 state["p_bench_mode"] = mode
 bench_options: list[str] = []
-if mode == "selezionato":
+if mode == "indice":
+    bench_options = index_options
+elif mode == "selezionato":
     bench_options = labels
 elif mode == "personalizzato":
     bench_options = [i.short for i in config.UNIVERSE] + [
-        lab for lab in state["p_custom"] if lab not in labels
+        lab for lab in state["p_custom"] if lab not in labels and lab not in index_csv
     ]
 if bench_options:
     if state.get("w_bench_label") not in bench_options:
@@ -332,7 +416,16 @@ if bench_options:
     state["p_bench_label"] = state["w_bench_label"]
 else:
     state["p_bench_label"] = ""
-st.info(config.BENCHMARK_PROXY_NOTE, icon=":material/info:")
+if mode == "indice":
+    st.info(config.INDEX_BENCHMARK_NOTE, icon=":material/info:")
+else:
+    st.info(config.BENCHMARK_PROXY_NOTE, icon=":material/info:")
+if not index_options:
+    st.caption(
+        "Per questa categoria non è disponibile gratuitamente su Yahoo Finance una serie total "
+        "return dell'indice ufficiale: puoi importarla da CSV nella sezione 2, ad esempio "
+        "dall'export dei valori di fine giornata pubblicato dal fornitore dell'indice."
+    )
 
 # ---------------------------------------------------------------------------
 # 4. Period and parameters

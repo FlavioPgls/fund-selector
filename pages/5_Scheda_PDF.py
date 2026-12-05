@@ -26,7 +26,8 @@ state = st.session_state
 
 common = ui.cost_common_from_state()
 rows = ui.cost_rows_from_state(result)
-cost_table, sims, assumptions, missing_ter = ui.compute_costs(result, common, rows)
+taxed = ui.cost_tax_from_state()
+cost_table, sims, assumptions, missing_ter = ui.compute_costs(result, common, rows, taxed)
 cost_paths = {label: sims[label].path for label in result.labels}
 
 st.subheader("1. Criteri e conclusione")
@@ -40,7 +41,9 @@ if not criteria:
     st.warning("Seleziona almeno un criterio.")
     st.stop()
 ordered = tuple(c for c in CRITERIA if c in criteria)
-conclusion = build_conclusion(inputs_from_analysis(result, cost_table, assumptions, ordered))
+conclusion = build_conclusion(
+    inputs_from_analysis(result, cost_table, assumptions, ordered, taxed=taxed)
+)
 auto_text = conclusion.to_text()
 text_key = "w_conclusion_" + hashlib.sha1(auto_text.encode()).hexdigest()[:12]
 if text_key not in state:
@@ -103,6 +106,7 @@ if st.button("Genera la scheda PDF", type="primary", icon=":material/picture_as_
                     cost_assumptions=assumptions,
                     cost_paths=cost_paths,
                     generated_at=datetime.now(),
+                    taxed=taxed,
                 )
             )
     except Exception:
@@ -136,7 +140,7 @@ st.caption(
 )
 st.download_button(
     "Scarica le tabelle in Excel",
-    build_workbook(result, cost_table, assumptions),
+    build_workbook(result, cost_table, assumptions, taxed=taxed),
     file_name=f"fund_selector_{datetime.now():%Y%m%d}.xlsx",
     mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     icon=":material/table_view:",

@@ -19,6 +19,16 @@ st.markdown(
     f"""
 - **Prezzi di mercato**: Yahoo Finance, tramite la libreria open source `yfinance`, per gli ETF/ETC
   quotati su Borsa Italiana (suffisso `.MI`). {ui.data_status_text()}.
+- **Indici ufficiali**: S&P 500 Total Return (`^SP500TR`, dividendi lordi reinvestiti, in dollari)
+  da Yahoo Finance. Per le altre categorie una serie total return gratuita non è disponibile (su
+  Yahoo gli indici MSCI sono solo di prezzo, l'S&P 500 Net TR ha una sola quotazione): si usa un ETF
+  proxy oppure un indice importato da CSV.
+- **Tassi di cambio**: `EURUSD=X`, `EURGBP=X`, `EURCHF=X`, `EURJPY=X` (Yahoo Finance) per convertire
+  in euro le serie in valuta estera: valore in euro = valore in valuta / cambio del giorno (unità di
+  valuta per 1 euro; nei giorni senza cambio vale l'ultimo disponibile).
+- **Aggiornamento**: la cache è aggiornata ogni sabato da un processo automatico (GitHub Actions)
+  che scarica i dati, verifica che siano tutti di fonte Yahoo Finance ed esegue i test prima di
+  pubblicarli.
 - **Fondi comuni**: molti fondi italiani non sono su Yahoo Finance; possono essere importati da un
   file CSV di valori quota (NAV) scaricato dal sito della SGR. Questi strumenti sono indicati come
   *{config.USER_DATA_LABEL}* e non sono verificati dall'applicazione.
@@ -53,7 +63,9 @@ non restituiscono dati su Yahoo Finance e sono stati sostituiti da SWRD.MI, ACWI
 SEUC.MI è un ETF corporate a **0-3 anni**, non omogeneo con un indice su tutte le scadenze, ed è
 stato sostituito da XBLC.MI. Per SPXS.MI la serie Yahoo contiene errori di quotazione fino ad
 agosto 2017 (prezzi che oscillano di un fattore ~125): è usata dal 01/09/2017. Per SEGA, XGLE e
-XBLC i primi anni contengono buchi di oltre una settimana e sono esclusi.
+XBLC i primi anni contengono buchi di oltre una settimana e sono esclusi. Per VUAA.MI la serie Yahoo
+ha un salto del −9,8% il 16/01/2020 che non trova riscontro negli altri ETF sull'S&P 500, e nel 2019
+prezzi spesso fermi: è usata dal 01/02/2020.
 """
     )
 
@@ -114,6 +126,10 @@ formulas = [
         "Tracking difference (annua)",
         r"TD = \text{CAGR}_{\text{strumento}} - \text{CAGR}_{\text{benchmark}}",
     ),
+    (
+        "Tracking difference stimata (regressione)",
+        r"\ln\frac{P^{\text{str}}_t}{P^{\text{bmk}}_t} = a + k\,t_{\text{anni}} + \varepsilon_t, \qquad TD_{\text{reg}} = (1 + \text{CAGR}_{\text{bmk}})\,(e^{k} - 1)",
+    ),
     ("Tracking error (annuo)", r"TE = \text{dev.std}(r_t - b_t)\,\sqrt{m}"),
     (
         "Beta, alpha di Jensen, R²",
@@ -134,16 +150,33 @@ st.caption(
     "VaR e CVaR sono riportati come rendimenti (negativi) del periodo di osservazione."
 )
 
-st.header("5. Il benchmark è un proxy")
+st.header("5. Benchmark: ETF proxy o indice ufficiale")
 st.markdown(
     f"""
-{config.BENCHMARK_PROXY_NOTE} Di conseguenza la tracking difference misura lo scarto **rispetto a
+**ETF proxy (predefinito).** {config.BENCHMARK_PROXY_NOTE} Di conseguenza la tracking difference misura lo scarto **rispetto a
 un altro ETF**, non rispetto all'indice: due ETF ottimi sullo stesso indice mostreranno scarti
 piccoli tra loro, ma entrambi possono avere una tracking difference negativa verso l'indice.
 Il tracking error calcolato sui **prezzi di chiusura giornalieri** di borsa include anche il
 «rumore» di mercato (spread, orario dell'ultimo scambio, prezzi non sincronizzati) e risulta più
 alto di quello pubblicato dagli emittenti, calcolato sul NAV: per questo la pagina del benchmark
 permette di usare rendimenti settimanali o mensili.
+
+**Indice ufficiale.** {config.INDEX_BENCHMARK_NOTE} Due aspetti vanno considerati:
+
+- *Trattamento dei dividendi.* L'S&P 500 TR reinveste i dividendi **lordi**; un ETF UCITS
+  domiciliato in Irlanda subisce una ritenuta del 15% sui dividendi americani. Con un rendimento da
+  dividendi dell'1,3%, per esempio, la ritenuta vale circa 0,2 punti l'anno, che si aggiungono al TER nella
+  tracking difference. Un indice *net* (dividendi al netto delle ritenute) sarebbe il riferimento
+  ufficiale di molti ETF; un indice *di prezzo* esclude i dividendi e non è omogeneo con i prezzi
+  rettificati (l'app lo segnala).
+- *Orari di chiusura.* L'indice chiude a New York, alle 22:00 italiane; gli ETF quotati a Milano
+  chiudono alle 17:30. Lo scarto giornaliero misura soprattutto lo sfasamento degli orari. L'app lo
+  rileva automaticamente (correlazione tra il rendimento di un giorno e quello del giorno precedente
+  dell'altra serie superiore a 0,15) e in quel caso: non calcola tracking error e information
+  ratio; stima beta, alpha e R² su rendimenti mensili; affianca alla tracking difference una **stima
+  per regressione** sul logaritmo del rapporto di prezzo, che usa tutte le osservazioni ed è meno
+  sensibile ai prezzi del primo e dell'ultimo giorno; mostra la performance relativa come media
+  mobile di circa un mese.
 """
 )
 
@@ -165,12 +198,65 @@ Con tutti i costi a zero il risultato coincide con la formula dell'interesse com
 dai test automatici). Il **costo totale** è la differenza tra il valore finale senza costi e quello
 netto: include le commissioni pagate e il rendimento che avrebbero generato. Il **break-even** è il
 rendimento lordo annuo aggiuntivo necessario a uno strumento più caro per pareggiare il valore finale
-del più conveniente. **Le imposte non sono modellate** (capital gain, imposta di bollo, regime
-fiscale dei proventi).
+del più conveniente.
+
+**Fiscalità italiana (opzionale).** Con l'apposita opzione il simulatore applica, in forma
+semplificata, le regole per una persona fisica residente in regime amministrato:
+
+- aliquota del 26%, ridotta al 12,5% sulla quota del portafoglio investita in titoli di Stato
+  italiani ed esteri della white list: aliquota effettiva $26\\% \\times (1-w) + 12{,}5\\% \\times w$;
+- **proventi** degli strumenti a distribuzione: pagati mensilmente (rendimento annuo diviso per
+  12), tassati subito e reinvestiti al netto dell'imposta, pagando metà spread. Il valore di partenza
+  è il rapporto tra i proventi degli ultimi 12 mesi (Yahoo Finance) e l'ultimo prezzo;
+- **plusvalenza** tassata alla vendita finale sulla differenza tra controvalore di rimborso e costo
+  fiscale (versamenti, commissioni comprese, più proventi reinvestiti); minusvalenze non compensate;
+- **imposta di bollo** dello 0,20% annuo sul controvalore, calcolata mese per mese e trattata come un
+  prelievo dalla posizione (il costo fiscale si riduce in proporzione).
+
+Il risultato è scomposto in impatto dei costi (valore senza costi né imposte − valore al netto dei
+soli costi) e impatto delle imposte (valore al netto dei soli costi − valore netto finale). Non sono
+modellati il regime dichiarativo e il gestito, i crediti d'imposta, la compensazione delle
+minusvalenze pregresse né le modifiche future delle norme.
 """
 )
 
-st.header("7. Conclusione e scorecard")
+st.header("7. Lettura assistita del KID")
+st.markdown(
+    """
+Nella pagina dei costi si può caricare il **KID** (documento contenente le informazioni chiave,
+Regolamento UE 1286/2014) di uno strumento, scaricato dal sito dell'emittente. Il file è letto in
+memoria con `pypdf` e non viene salvato. L'app cerca le voci il cui testo è previsto dalla normativa,
+in italiano e in inglese: ISIN (verificato con la cifra di controllo e confrontato con quello in
+anagrafica), indicatore sintetico di rischio, costi di ingresso e di uscita, commissioni di
+gestione e altri costi amministrativi o di esercizio, costi di transazione, commissioni di
+performance, periodo di detenzione raccomandato. Ogni valore è mostrato con il passaggio del
+documento da cui è stato letto; i valori fuori da intervalli plausibili sono scartati. Con un layout
+non standard, una scansione o un documento diverso dal KID l'app lo segnala e i valori vanno
+inseriti a mano. Applicando i valori, la colonna TER del simulatore riceve le commissioni di
+gestione, più i costi di transazione se selezionati.
+"""
+)
+
+st.header("8. Robustezza rispetto al periodo")
+st.markdown(
+    """
+Un confronto su un solo periodo può dipendere da pochi mesi. Indipendentemente dal periodo scelto,
+l'app ripete le misure principali sull'intera storia comune degli strumenti:
+
+- **finestre** di 1, 3, 5 e 10 anni che terminano all'ultima data comune, più il massimo comune
+  quando aggiunge almeno sei mesi: CAGR, volatilità e Sharpe, con il primo per rendimento e per
+  Sharpe;
+- **anni solari completi**: quante volte ciascuno strumento ha avuto il rendimento più alto;
+- **finestre mobili di 3 anni** sui prezzi di fine mese, una per mese: quota di finestre in cui
+  ciascuno ha avuto il rendimento annualizzato più alto.
+
+I primati sono determinati alla precisione mostrata (CAGR al decimo di punto, Sharpe al centesimo) e
+un primo posto condiviso è diviso in parti uguali. Se il primato cambia tra le finestre, la
+conclusione lo dichiara e invita a leggerla con cautela.
+"""
+)
+
+st.header("9. Conclusione e scorecard")
 st.markdown(
     """
 La conclusione è generata con **regole deterministiche** (nessun modello linguistico): per ogni
@@ -181,7 +267,7 @@ illustrativo** che mostra quanto il risultato dipenda dai pesi scelti.
 """
 )
 
-st.header("8. Limiti dell'analisi")
+st.header("10. Limiti dell'analisi")
 st.markdown(
     """
 - **Analisi storica, non previsione**: i risultati dipendono dal periodo; un altro periodo può dare
@@ -191,15 +277,22 @@ st.markdown(
   disponibile appare migliore della media storica.
 - **Nessuna analisi qualitativa**: gestore e team, processo d'investimento, liquidità e dimensione
   del fondo, replica fisica o sintetica, prestito titoli, rischio emittente e di controparte
-  (rilevante per ETF swap ed ETC), criteri ESG, fiscalità.
+  (rilevante per ETF swap ed ETC), criteri ESG.
+- **Fiscalità semplificata**: le stime fiscali seguono regole generali e non sostituiscono la
+  verifica con l'intermediario o con un consulente fiscale.
 - **Valuta**: gli strumenti sono quotati in euro, ma l'esposizione valutaria sottostante (es. dollaro
-  per l'azionario USA e l'oro) resta e incide su rendimento e rischio.
+  per l'azionario USA e l'oro) resta e incide su rendimento e rischio. Gli indici e le serie in
+  valuta estera sono convertiti in euro con i cambi di Yahoo Finance.
 - **Dati gratuiti**: possibili errori o ritardi; le anomalie note sono documentate e gestite.
 """
 )
 
-st.header("9. Avvertenze legali")
+st.header("11. Avvertenze legali")
 ui.disclaimer_box()
+st.caption(
+    "Il disclaimer descrive la configurazione predefinita, con benchmark proxy. Quando si sceglie "
+    "l'indice ufficiale, l'app e la scheda PDF lo indicano esplicitamente."
+)
 st.caption(
     f"Progetto di {config.AUTHOR} · codice sorgente con licenza MIT · "
     f"[LinkedIn]({config.AUTHOR_LINKEDIN})"

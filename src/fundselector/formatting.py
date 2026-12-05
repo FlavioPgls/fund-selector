@@ -116,6 +116,7 @@ METRIC_DECIMALS: dict[str, int] = {
     "cvar95": 2,
     "tracking_difference": 2,
     "tracking_error": 2,
+    "tracking_difference_reg": 2,
     "alpha": 2,
 }
 

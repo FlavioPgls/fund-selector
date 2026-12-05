@@ -354,19 +354,20 @@ def regression_scatter(
 
 
 def cost_paths_chart(
-    paths: dict[str, pd.DataFrame], styles: dict[str, SeriesStyle], note: str
+    paths: dict[str, pd.DataFrame], styles: dict[str, SeriesStyle], note: str, taxed: bool = False
 ) -> go.Figure:
-    """Projected value net of costs per instrument, plus the cost-free reference."""
+    """Projected value net of costs (and taxes) per instrument, plus the cost-free reference."""
+    free = "Senza costi né imposte" if taxed else "Senza costi"
     fig = go.Figure()
     first = next(iter(paths.values()))
     fig.add_trace(
         go.Scatter(
             x=first["years"],
             y=first["value_gross"],
-            name="Senza costi (riferimento)",
+            name=f"{free} (riferimento)",
             mode="lines",
             line={"color": "#9AA4B2", "dash": "dash", "width": 2},
-            hovertemplate="Anno %{x:.1f}<br>Senza costi: %{y:,.0f} €<extra></extra>",
+            hovertemplate=f"Anno %{{x:.1f}}<br>{free}: %{{y:,.0f}} €<extra></extra>",
         )
     )
     fig.add_trace(
@@ -391,14 +392,19 @@ def cost_paths_chart(
                 hovertemplate=f"Anno %{{x:.1f}}<br>{style.name}: %{{y:,.0f}} €<extra></extra>",
             )
         )
-    _base_layout(fig, "Evoluzione del montante al netto dei costi", "Valore (€)", note, "Anni")
+    title = (
+        "Evoluzione del montante al netto di costi e imposte"
+        if taxed
+        else ("Evoluzione del montante al netto dei costi")
+    )
+    _base_layout(fig, title, "Valore (€)", note, "Anni")
     fig.update_yaxes(tickformat=",.0f", ticksuffix=" €")
     fig.update_layout(hovermode="x unified")
     return fig
 
 
 def cost_area_chart(
-    paths: dict[str, pd.DataFrame], styles: dict[str, SeriesStyle], note: str
+    paths: dict[str, pd.DataFrame], styles: dict[str, SeriesStyle], note: str, taxed: bool = False
 ) -> go.Figure:
     """Cumulative cost impact (lost value versus the cost-free path) over time."""
     fig = go.Figure()
@@ -418,8 +424,10 @@ def cost_area_chart(
         )
     _base_layout(
         fig,
-        "Costo cumulato (valore perso rispetto al percorso senza costi)",
-        "Costo cumulato (€)",
+        "Costi e imposte cumulati (valore perso rispetto al percorso senza costi né imposte)"
+        if taxed
+        else "Costo cumulato (valore perso rispetto al percorso senza costi)",
+        "Costi e imposte cumulati (€)" if taxed else "Costo cumulato (€)",
         note,
         "Anni",
     )

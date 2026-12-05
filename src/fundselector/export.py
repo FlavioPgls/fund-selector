@@ -13,7 +13,7 @@ from openpyxl.worksheet.worksheet import Worksheet
 
 from fundselector import config
 from fundselector.analysis import AnalysisResult
-from fundselector.benchmark import BENCHMARK_SPECS
+from fundselector.benchmark import benchmark_specs
 from fundselector.metrics import METRIC_SPECS
 
 HEADER_FILL = PatternFill("solid", fgColor="1F3A5F")
@@ -62,6 +62,7 @@ def build_workbook(
     result: AnalysisResult,
     cost_table: pd.DataFrame | None = None,
     cost_assumptions: str | None = None,
+    taxed: bool = False,
 ) -> bytes:
     """Return an .xlsx file with reference data, metrics, benchmark, calendar, costs, prices."""
     wb = Workbook()
@@ -73,7 +74,10 @@ def build_workbook(
         ("Generato il", datetime.now().strftime("%d/%m/%Y %H:%M")),
         ("Categoria", result.selection.category),
         ("Periodo", result.period_text()),
-        ("Benchmark (proxy)", result.benchmark),
+        (
+            "Benchmark (indice ufficiale)" if result.benchmark_is_index else "Benchmark (proxy)",
+            result.benchmark,
+        ),
         ("Tasso privo di rischio (ipotesi)", result.selection.risk_free),
         ("Fonte", config.SYNTHETIC_LABEL if result.uses_synthetic else config.DATA_SOURCE),
         ("Avvertenza", config.DISCLAIMER),
@@ -95,7 +99,8 @@ def build_workbook(
                 "ISIN (da verificare)": i.instrument.isin if i.instrument else "",
                 "TER indicativo": i.instrument.ter if i.instrument else None,
                 "Proventi": i.instrument.distribution if i.instrument else "",
-                "Indice": i.instrument.index if i.instrument else "",
+                "Indice": i.instrument.index if i.instrument else i.kind_label,
+                "Valuta": i.currency,
                 "Replica": i.instrument.replication if i.instrument else "",
                 "Inizio storia": result.first_dates[label],
             }
@@ -110,10 +115,11 @@ def build_workbook(
     metrics.index.name = "Strumento"
     _write(wb.create_sheet("Metriche"), metrics, _spec_formats(METRIC_SPECS))
 
-    bench = result.bench[[s.key for s in BENCHMARK_SPECS]].copy()
-    bench.columns = [s.label for s in BENCHMARK_SPECS]
+    specs = benchmark_specs(result.show_estimated_td)
+    bench = result.bench[[s.key for s in specs]].copy()
+    bench.columns = [s.label for s in specs]
     bench.index.name = "Strumento"
-    _write(wb.create_sheet("Benchmark"), bench, _spec_formats(BENCHMARK_SPECS))
+    _write(wb.create_sheet("Benchmark"), bench, _spec_formats(specs))
 
     calendar = result.calendar.copy()
     calendar.index = [
@@ -134,8 +140,15 @@ def build_workbook(
                 "cost_impact_pct": "Impatto % su lordo",
                 "gap_vs_best": "Differenza vs migliore",
                 "breakeven": "Break-even annuo",
+                "final_pre_tax": "Valore prima delle imposte",
+                "taxes_paid": "Imposte pagate",
+                "tax_impact": "Impatto imposte",
             }
         )
+        if not taxed:
+            costs = costs.drop(
+                columns=["Valore prima delle imposte", "Imposte pagate", "Impatto imposte"]
+            )
         costs.index.name = "Strumento"
         ws = wb.create_sheet("Costi")
         _write(
@@ -147,7 +160,8 @@ def build_workbook(
                 "Break-even annuo": PCT,
                 **dict.fromkeys(
                     ["Capitale versato", "Valore senza costi", "Valore finale netto", "Costi pagati",
-                     "Impatto totale costi", "Differenza vs migliore"],
+                     "Impatto totale costi", "Differenza vs migliore", "Valore prima delle imposte",
+                     "Imposte pagate", "Impatto imposte"],
                     EUR,
                 ),
             },

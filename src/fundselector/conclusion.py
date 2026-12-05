@@ -12,11 +12,27 @@ from typing import TYPE_CHECKING
 
 import pandas as pd
 
-from fundselector.formatting import fmt_date, fmt_eur, fmt_pct, fmt_ratio, fmt_years
+from fundselector.formatting import (
+    fmt_date,
+    fmt_eur,
+    fmt_number,
+    fmt_pct,
+    fmt_ratio,
+    fmt_years,
+)
 from fundselector.metrics import rank_groups
 
 if TYPE_CHECKING:
     from fundselector.analysis import AnalysisResult
+    from fundselector.robustness import Robustness
+
+ROBUSTNESS_HEADING = "Robustezza rispetto al periodo"
+SECTION_HEADINGS = (
+    "Evidenze per criterio",
+    "Per quale criterio di scelta emerge ciascuno strumento",
+    ROBUSTNESS_HEADING,
+    "Limiti",
+)
 
 CRITERIA: tuple[str, ...] = (
     "Rendimento",
@@ -55,6 +71,9 @@ class ConclusionInputs:
     cost_table: pd.DataFrame | None = None
     cost_assumptions: str | None = None
     criteria: tuple[str, ...] = CRITERIA
+    benchmark_index_type: str | None = None  # set when the benchmark is an official index
+    taxed: bool = False  # the cost table includes Italian taxation
+    robustness: Robustness | None = None
 
 
 @dataclass
@@ -63,6 +82,7 @@ class Conclusion:
     criteria: list[str] = field(default_factory=list)
     profiles: list[str] = field(default_factory=list)
     limits: list[str] = field(default_factory=list)
+    robustness: list[str] = field(default_factory=list)
 
     def to_text(self) -> str:
         """Plain text with section headings, suitable for the editable text area."""
@@ -70,6 +90,9 @@ class Conclusion:
         parts += [f"• {s}" for s in self.criteria]
         parts += ["", "Per quale criterio di scelta emerge ciascuno strumento"]
         parts += [f"• {s}" for s in self.profiles]
+        if self.robustness:
+            parts += ["", ROBUSTNESS_HEADING]
+            parts += [f"• {s}" for s in self.robustness]
         parts += ["", "Limiti"]
         parts += [f"• {s}" for s in self.limits]
         return "\n".join(parts)
@@ -165,8 +188,35 @@ def _criterion_drawdown(inp: ConclusionInputs, winners: Winners) -> str | None:
 
 def _criterion_tracking(inp: ConclusionInputs, winners: Winners) -> str | None:
     others = [lab for lab in inp.labels if lab != inp.benchmark]
-    te = inp.bench.loc[others, "tracking_error"].dropna() if others else pd.Series(dtype=float)
     winners["Fedeltà al benchmark"] = []
+    if not others:
+        return None
+    reference = (
+        f"all'indice ufficiale {inp.benchmark}"
+        if inp.benchmark_index_type
+        else f"al benchmark (proxy: {inp.benchmark})"
+    )
+    te = inp.bench.loc[others, "tracking_error"].dropna()
+    if te.empty and "tracking_difference_reg" in inp.bench:
+        # Different closing times: the tracking error is not measurable, the drift is.
+        est = inp.bench.loc[others, "tracking_difference_reg"].dropna()
+        if est.empty:
+            return None
+        closeness = est.abs()
+        best, _ = rank_groups(closeness, higher_is_better=False, decimals=4)
+        winners["Fedeltà al benchmark"] = best if len(est) > 1 else list(est.index)
+        low, high = est.idxmin(), est.idxmax()
+        spread = (
+            f"va da {fmt_pct(est[low], 2, sign=True)} ({low}) a "
+            f"{fmt_pct(est[high], 2, sign=True)} ({high})"
+            if len(est) > 1
+            else f"è {fmt_pct(est.iloc[0], 2, sign=True)} ({est.index[0]})"
+        )
+        return (
+            f"Rispetto {reference}, la tracking difference annua stimata per regressione "
+            f"{spread}; il tracking error non è stimabile in modo affidabile perché strumenti e "
+            "benchmark chiudono in orari diversi."
+        )
     if te.empty:
         return None
     td = inp.bench.loc[te.index, "tracking_difference"]
@@ -174,16 +224,15 @@ def _criterion_tracking(inp: ConclusionInputs, winners: Winners) -> str | None:
         label = str(te.index[0])
         winners["Fedeltà al benchmark"] = [label]
         return (
-            f"Rispetto al benchmark (proxy: {inp.benchmark}), {label} presenta un tracking error "
-            f"di {fmt_pct(te[label], 2)} e una tracking difference annua di "
-            f"{fmt_pct(td[label], 2, sign=True)}."
+            f"Rispetto {reference}, {label} presenta un tracking error di {fmt_pct(te[label], 2)} "
+            f"e una tracking difference annua di {fmt_pct(td[label], 2, sign=True)}."
         )
     best, worst = rank_groups(te, higher_is_better=False, decimals=4)
     winners["Fedeltà al benchmark"] = best
     if not best:
         return None
     text = (
-        f"Rispetto al benchmark (proxy: {inp.benchmark}), il tracking error più basso è quello di "
+        f"Rispetto {reference}, il tracking error più basso è quello di "
         f"{_who(best)} ({fmt_pct(te[best[0]], 2)}), il più alto di {_who(worst)} "
         f"({fmt_pct(te[worst[0]], 2)})"
     )
@@ -219,12 +268,105 @@ def _criterion_costs(inp: ConclusionInputs, winners: Winners) -> str | None:
             high = table.loc[top[0], "final_net"]
             low = table.loc[bottom[0], "final_net"]
             assumptions = f" ({inp.cost_assumptions})" if inp.cost_assumptions else ""
+            net_of = "di costi e imposte" if inp.taxed else "dei costi"
             text += (
-                f". Con le ipotesi del simulatore{assumptions}, il valore finale più alto sarebbe "
+                f". Con le ipotesi del simulatore{assumptions}, il valore finale netto {net_of} "
+                "più alto sarebbe "
                 f"quello di {_who(top)} ({fmt_eur(high, 0)}), il più basso quello di "
                 f"{_who(bottom)} ({fmt_eur(low, 0)}): una differenza di {fmt_eur(high - low, 0)}"
             )
     return text + "."
+
+
+def _leaders_text(leaders: list[str]) -> str:
+    return _who(leaders) if leaders else "pari merito"
+
+
+def _window_name(name: str) -> str:
+    return name.lower() if name.startswith("Massimo") else name
+
+
+def _years_text(value: float) -> str:
+    if abs(value - round(value)) < 1e-9:
+        n = round(value)
+        return f"{n} {'anno' if n == 1 else 'anni'}"
+    return f"{fmt_number(value, 1)} anni"
+
+
+def robustness_sentences(rob: Robustness | None) -> list[str]:
+    """Descriptive sentences on how much the ranking depends on the period."""
+    if rob is None:
+        return []
+    out: list[str] = []
+    names = list(rob.window_cagr.index)
+    span = f"{fmt_date(rob.history_start)} – {fmt_date(rob.history_end)}"
+    stable = rob.stable_return_leader
+    if len(names) >= 2:
+        if stable:
+            out.append(
+                f"Sulla storia comune ({span}) il rendimento annualizzato più alto è di "
+                f"{_who(stable)} su tutte le finestre che terminano all'ultima data "
+                f"({_join([_window_name(n) for n in names])}): il primato per rendimento non "
+                "dipende dalla durata del periodo."
+            )
+        else:
+            parts = []
+            for name in names:
+                leaders = rob.leaders_return[name]
+                value = f" ({fmt_pct(rob.window_cagr.loc[name, leaders[0]])})" if leaders else ""
+                parts.append(f"{_window_name(name)}: {_leaders_text(leaders)}{value}")
+            out.append(
+                "Il primato per rendimento annualizzato cambia con la durata del periodo "
+                f"(finestre che terminano il {fmt_date(rob.history_end)}): {'; '.join(parts)}."
+            )
+        sharpe_groups = {tuple(v) for v in rob.leaders_sharpe.values()}
+        if len(sharpe_groups) == 1 and all(rob.leaders_sharpe.values()):
+            out.append(
+                "Per rendimento corretto per il rischio (Sharpe ratio) il valore più alto è "
+                f"sempre di {_who(list(next(iter(sharpe_groups))))}."
+            )
+        else:
+            parts = [
+                f"{_window_name(name)} {_leaders_text(rob.leaders_sharpe[name])}" for name in names
+            ]
+            out.append(f"Per Sharpe ratio il primo posto varia: {', '.join(parts)}.")
+    if rob.calendar_wins is not None and len(rob.calendar_years) >= 2:
+        wins = rob.calendar_wins.sort_values(ascending=False)
+        leaders = [f"{lab} in {_years_text(v)}" for lab, v in wins.items() if v > 0]
+        never = [str(lab) for lab, v in wins.items() if v <= 0]
+        text = (
+            f"Negli anni solari completi dal {rob.calendar_years[0]} al {rob.calendar_years[-1]} "
+            f"({len(rob.calendar_years)} anni) il rendimento più alto è stato di {_join(leaders)}"
+        )
+        if never:
+            text += (
+                f"; {_join(never)} non {_verb(never, 'è', 'sono')} mai "
+                f"{_verb(never, 'stato', 'stati')} in testa"
+            )
+        if any(abs(v - round(v)) > 1e-9 for v in wins):
+            text += " (gli anni a pari merito sono divisi tra gli strumenti)"
+        undecided = len(rob.calendar_years) - round(float(wins.sum()))
+        if undecided > 0:
+            text += (
+                f"; in {_years_text(undecided)} i rendimenti sono risultati uguali al decimo di "
+                "punto"
+            )
+        out.append(text + ".")
+    if rob.rolling_share is not None and rob.rolling_windows >= 12:
+        share = rob.rolling_share.sort_values(ascending=False)
+        parts = [f"{lab} nel {fmt_pct(v, 0)}" for lab, v in share.items() if v > 0]
+        first = rob.rolling_first_end.strftime("%m/%Y") if rob.rolling_first_end else ""
+        last = rob.rolling_last_end.strftime("%m/%Y") if rob.rolling_last_end else ""
+        out.append(
+            f"Sulle {rob.rolling_windows} finestre mobili di 3 anni (con fine tra {first} e "
+            f"{last}) il rendimento annualizzato più alto è stato di {_join(parts)} dei casi."
+        )
+    if out and not stable:
+        out.append(
+            "Quando il primato cambia tra finestre, la conclusione dipende in modo importante "
+            "dal periodo scelto e va letta con maggiore cautela."
+        )
+    return out
 
 
 _BUILDERS = {
@@ -266,16 +408,39 @@ def build_conclusion(inp: ConclusionInputs) -> Conclusion:
         "dell'investitore."
     )
 
+    if inp.benchmark_index_type:
+        bench_limit = (
+            f"Il benchmark è l'indice ufficiale {inp.benchmark} "
+            f"({inp.benchmark_index_type.lower()}), con orari di chiusura diversi da quelli "
+            "degli strumenti; TER e dati anagrafici sono indicativi e vanno verificati sul KID."
+        )
+    else:
+        bench_limit = (
+            "Il benchmark è un proxy (un ETF di riferimento) e non l'indice ufficiale; TER e "
+            "dati anagrafici sono indicativi e vanno verificati sul KID."
+        )
+    qualitative = (
+        "L'analisi è quantitativa: non considera gestore, processo, liquidità, rischio di "
+        "controparte e aspetti ESG; la fiscalità è stimata con regole semplificate (persona "
+        "fisica, regime amministrato) e non sostituisce una verifica con l'intermediario."
+        if inp.taxed
+        else "L'analisi è quantitativa: non considera gestore, processo, liquidità, rischio di "
+        "controparte, fiscalità e aspetti ESG."
+    )
     limits = [
         f"Il periodo analizzato è {_horizon_word(inp.years)} ({fmt_years(inp.years)}): i "
         "rendimenti passati non sono indicativi di quelli futuri e i risultati possono cambiare "
         "sensibilmente con un periodo diverso.",
-        "Il benchmark è un proxy (un ETF di riferimento) e non l'indice ufficiale; TER e dati "
-        "anagrafici sono indicativi e vanno verificati sul KID.",
-        "L'analisi è quantitativa: non considera gestore, processo, liquidità, rischio di "
-        "controparte, fiscalità e aspetti ESG.",
+        bench_limit,
+        qualitative,
     ]
-    return Conclusion(intro=intro, criteria=sentences, profiles=profiles, limits=limits)
+    return Conclusion(
+        intro=intro,
+        criteria=sentences,
+        profiles=profiles,
+        limits=limits,
+        robustness=robustness_sentences(inp.robustness),
+    )
 
 
 def inputs_from_analysis(
@@ -283,6 +448,7 @@ def inputs_from_analysis(
     cost_table: pd.DataFrame | None = None,
     cost_assumptions: str | None = None,
     criteria: tuple[str, ...] = CRITERIA,
+    taxed: bool = False,
 ) -> ConclusionInputs:
     """Collect the conclusion inputs from an analysis result."""
     return ConclusionInputs(
@@ -300,4 +466,7 @@ def inputs_from_analysis(
         cost_table=cost_table,
         cost_assumptions=cost_assumptions,
         criteria=criteria,
+        benchmark_index_type=result.infos[result.benchmark].index_type,
+        taxed=taxed,
+        robustness=result.robustness,
     )

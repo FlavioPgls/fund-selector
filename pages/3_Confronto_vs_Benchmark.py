@@ -6,12 +6,11 @@ import pandas as pd
 import streamlit as st
 
 import bootstrap  # noqa: F401
-from fundselector import charts, config, ui
+from fundselector import charts, ui
 from fundselector.benchmark import (
-    BENCHMARK_SPECS,
+    benchmark_specs,
     benchmark_table,
     regression_stats,
-    relative_performance,
     rolling_tracking_difference,
     rolling_tracking_error,
 )
@@ -32,10 +31,13 @@ bench = result.benchmark
 others = [label for label in result.labels if label != bench]
 
 bench_info = result.infos[bench]
-st.info(
-    f"Benchmark: **{bench}** · {bench_info.name}. {config.BENCHMARK_PROXY_NOTE}",
-    icon=":material/info:",
-)
+notes = result.bench_notes
+st.info(f"Benchmark: **{bench}** · {bench_info.name}. {notes[0]}", icon=":material/info:")
+if len(notes) > 1:
+    with st.expander("Come interpretare il confronto con l'indice", icon=":material/help:"):
+        for line in notes[1:]:
+            st.markdown(f"- {line}")
+synchronous = [label for label in others if label not in result.asynchronous]
 if not others:
     st.warning(
         "Tutti gli strumenti selezionati coincidono con il benchmark: scegli un benchmark diverso "
@@ -75,9 +77,11 @@ table = benchmark_table(
     result.selection.risk_free,
     ppy,
     instruments=result.labels,
+    asynchronous=result.asynchronous,
 )
 st.subheader("Metriche relative")
-display = ui.comparison_table(table, BENCHMARK_SPECS, others, styles, result.labels)
+specs = benchmark_specs(result.show_estimated_td)
+display = ui.comparison_table(table, specs, others, styles, result.labels)
 column_help = {}
 if bench in result.labels:
     column_help[styles[bench].name] = (
@@ -92,25 +96,32 @@ st.markdown(
     "vicino a 1 e un *R²* vicino a 1 indicano un'esposizione quasi identica; up/down capture sopra "
     "il 100% indicano che lo strumento amplifica rispettivamente i rialzi e i ribassi del benchmark."
 )
+FREQ_ADJECTIVE = {"Giornaliera": "giornalieri", "Settimanale": "settimanali", "Mensile": "mensili"}
 st.caption(
-    f"Calcolo su rendimenti {frequency.lower() if frequency else ''} ({ppy} per anno); capture ratio "
-    "su rendimenti mensili. Alpha di Jensen annualizzata linearmente (intercetta × periodi per anno)."
+    f"Calcolo su rendimenti {FREQ_ADJECTIVE[frequency or available[0]]} ({ppy} per anno); capture "
+    "ratio su rendimenti mensili. Alpha di Jensen annualizzata linearmente (intercetta × periodi per anno)."
 )
 if bench in result.labels:
     st.caption(f"n.d. = non applicabile: {bench} è il benchmark stesso.")
+if result.asynchronous:
+    st.caption(
+        f"n.d. per {', '.join(result.asynchronous)}: con orari di chiusura diversi lo scarto "
+        "giornaliero misura soprattutto lo sfasamento, non la qualità della replica. Beta, alpha "
+        "e R² sono calcolati su rendimenti mensili; la *tracking difference stimata* usa tutte le "
+        "osservazioni ed è il dato più affidabile."
+    )
 
 # ---------------------------------------------------------------------------
 # Charts
 # ---------------------------------------------------------------------------
 st.subheader("Rendimento cumulato relativo")
-relative = pd.DataFrame(
-    {label: relative_performance(result.prices[label], result.prices[bench]) for label in others}
-)
+relative, smoothed = result.relative_frame()
 ui.show_plot(
     charts.lines_chart(
         relative,
         styles,
-        f"Performance relativa rispetto a {bench} (base 100)",
+        f"Performance relativa rispetto a {bench} (base 100"
+        + (", media mobile di un mese)" if smoothed else ")"),
         "Strumento / benchmark × 100",
         note,
         percent=False,
@@ -119,6 +130,12 @@ ui.show_plot(
 )
 st.caption(
     "Sopra 100 lo strumento ha fatto meglio del benchmark dall'inizio del periodo, sotto 100 peggio."
+    + (
+        " Per gli strumenti che chiudono in orari diversi dal benchmark la curva è una media "
+        "mobile di circa un mese: il rapporto giornaliero oscilla per lo sfasamento degli orari."
+        if smoothed
+        else ""
+    )
 )
 
 window = result.periods_per_year
@@ -145,24 +162,37 @@ if len(result.prices) > window:
                 reference=0.0,
             )
         )
-    with tab_te:
-        rolling_te = pd.DataFrame(
-            {
-                label: rolling_tracking_error(
-                    result.returns[label], result.returns[bench], window, result.periods_per_year
-                )
-                for label in others
-            }
-        )
-        ui.show_plot(
-            charts.lines_chart(
-                rolling_te,
-                styles,
-                f"Tracking error a 12 mesi rispetto a {bench}",
-                "Tracking error annualizzato (%)",
-                note,
+        if result.asynchronous:
+            st.caption(
+                "Con chiusure non sincrone ogni valore contiene lo sfasamento dei prezzi di inizio "
+                "e fine finestra: conta la tendenza più dei singoli punti."
             )
-        )
+    with tab_te:
+        if not synchronous:
+            st.info(
+                "Tracking error non stimabile: strumenti e benchmark chiudono in orari diversi."
+            )
+        else:
+            rolling_te = pd.DataFrame(
+                {
+                    label: rolling_tracking_error(
+                        result.returns[label],
+                        result.returns[bench],
+                        window,
+                        result.periods_per_year,
+                    )
+                    for label in synchronous
+                }
+            )
+            ui.show_plot(
+                charts.lines_chart(
+                    rolling_te,
+                    styles,
+                    f"Tracking error a 12 mesi rispetto a {bench}",
+                    "Tracking error annualizzato (%)",
+                    note,
+                )
+            )
 else:
     st.info("Il periodo è troppo breve per le metriche rolling a 12 mesi.")
 

@@ -53,6 +53,9 @@ class SeriesMeta:
     currency: str
     source: str
     updated_at: str  # ISO timestamp of the download / generation
+    # Trailing 12-month cash distributions / last close (None when not measurable)
+    distribution_yield: float | None = None
+    distributions_12m: int = 0
 
     @property
     def updated_date(self) -> date:
@@ -230,6 +233,8 @@ def save_to_cache(
         "first_date": series.index.min().strftime("%Y-%m-%d"),
         "last_date": series.index.max().strftime("%Y-%m-%d"),
         "observations": len(series),
+        "distribution_yield_12m": meta.distribution_yield,
+        "distributions_12m": meta.distributions_12m,
     }
     _write_manifest(manifest, root)
     return path
@@ -255,6 +260,12 @@ def load_from_cache(ticker: str, root: Path | None = None) -> tuple[pd.Series, S
         currency=str(entry.get("currency", "")),
         source=str(entry.get("source", config.SOURCE_YAHOO)),
         updated_at=str(entry.get("updated_at", "1970-01-01T00:00:00")),
+        distribution_yield=(
+            float(entry["distribution_yield_12m"])
+            if entry.get("distribution_yield_12m") is not None
+            else None
+        ),
+        distributions_12m=int(entry.get("distributions_12m") or 0),
     )
     return series, meta
 
@@ -276,6 +287,22 @@ def cache_status(tickers: list[str] | None = None, root: Path | None = None) -> 
 # ---------------------------------------------------------------------------
 # Download
 # ---------------------------------------------------------------------------
+def trailing_distribution_yield(
+    dividends: pd.Series, last_close: float, last_date: pd.Timestamp
+) -> tuple[float | None, int]:
+    """Cash distributions paid in the 365 days up to ``last_date`` divided by the last close.
+
+    Returns ``(yield, number of payments)``; the yield is ``None`` when the price is not
+    positive. Yahoo reports distributions per share in the quotation currency, the same
+    unit as the (unadjusted) last close.
+    """
+    paid = dividends[(dividends > 0) & (dividends.index > last_date - pd.Timedelta(days=365))]
+    paid = paid[paid.index <= last_date]
+    if not np.isfinite(last_close) or last_close <= 0:
+        return None, len(paid)
+    return float(paid.sum() / last_close), len(paid)
+
+
 def download_yahoo(ticker: str, timeout: int = 20) -> tuple[pd.Series, SeriesMeta]:
     """Download the full adjusted-close history of a Yahoo Finance symbol.
 
@@ -316,12 +343,22 @@ def download_yahoo(ticker: str, timeout: int = 20) -> tuple[pd.Series, SeriesMet
     if len(series) < 2:
         raise DataError(f"Il simbolo «{symbol}» ha meno di due quotazioni disponibili.")
     series.name = symbol
+    yield_12m: float | None = None
+    payments = 0
+    if "Dividends" in history:
+        dividends = history["Dividends"].astype(float).fillna(0.0)
+        dividends.index = _to_naive_daily_index(dividends.index)
+        yield_12m, payments = trailing_distribution_yield(
+            dividends, float(series.iloc[-1]), pd.Timestamp(series.index[-1])
+        )
     meta = SeriesMeta(
         ticker=symbol,
         name=str(metadata.get("longName") or metadata.get("shortName") or symbol),
         currency=str(metadata.get("currency") or ""),
         source=config.SOURCE_YAHOO,
         updated_at=datetime.now().replace(microsecond=0).isoformat(),
+        distribution_yield=yield_12m,
+        distributions_12m=payments,
     )
     logger.info("Downloaded %s: %d rows (%s)", symbol, len(series), meta.currency)
     return series, meta
@@ -338,6 +375,30 @@ def get_series(
     series, meta = download_yahoo(ticker)
     save_to_cache(series, meta, custom=custom, root=root)
     return series, meta
+
+
+def convert_to_eur(series: pd.Series, fx: pd.Series) -> pd.Series:
+    """Convert a series quoted in a foreign currency into euro.
+
+    ``fx`` is the Yahoo ``EURxxx=X`` series, i.e. units of the foreign currency per 1 EUR,
+    so the value in euro is ``value / rate``. On each date the last rate available on or
+    before that date is used; dates preceding the first rate are dropped.
+    """
+    rates = pd.Series(fx, dtype="float64").sort_index()
+    rates = rates[~rates.index.duplicated(keep="last")]
+    rates = rates[np.isfinite(rates.to_numpy()) & (rates.to_numpy() > 0)]
+    on_dates = rates.reindex(rates.index.union(series.index)).ffill().reindex(series.index)
+    converted = (series / on_dates).dropna()
+    converted.name = series.name
+    return converted
+
+
+def fx_series(currency: str, root: Path | None = None) -> tuple[pd.Series, SeriesMeta] | None:
+    """Exchange-rate series (units of ``currency`` per EUR) or ``None`` if not supported."""
+    symbol = config.FX_TICKERS.get(config.normalise_currency(currency))
+    if symbol is None:
+        return None
+    return get_series(symbol, root=root)
 
 
 def history_years(series: pd.Series) -> float:
@@ -616,16 +677,22 @@ def write_synthetic_cache(tickers: list[str], root: Path | None = None, seed: in
     end = pd.Timestamp.today().normalize()
     start = end - pd.DateOffset(years=8)
     now = datetime.now().replace(microsecond=0).isoformat()
+    fx_currency = {symbol: code for code, symbol in config.FX_TICKERS.items()}
     for i, ticker in enumerate(tickers):
         inst = config.get_instrument(ticker)
+        index = config.get_index(ticker)
         is_bond = inst is not None and inst.category in (config.CAT_GOV, config.CAT_CORP)
-        series = make_synthetic_series(
-            start, end, 0.02 if is_bond else 0.07, 0.05 if is_bond else 0.16, seed + i
-        )
+        if ticker in fx_currency:
+            series = make_synthetic_series(start, end, 0.0, 0.07, seed + i, start_price=1.1)
+        else:
+            series = make_synthetic_series(
+                start, end, 0.02 if is_bond else 0.07, 0.05 if is_bond else 0.16, seed + i
+            )
+        name = inst.name if inst else (index.name if index else ticker)
         meta = SeriesMeta(
             ticker=ticker,
-            name=f"{inst.name if inst else ticker} — {config.SYNTHETIC_LABEL}",
-            currency="EUR",
+            name=f"{name} — {config.SYNTHETIC_LABEL}",
+            currency=fx_currency.get(ticker) or (index.currency if index else "EUR"),
             source=config.SOURCE_SYNTHETIC,
             updated_at=now,
         )

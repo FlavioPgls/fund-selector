@@ -221,6 +221,11 @@ UNIVERSE: tuple[Instrument, ...] = (
         replication=PHYS_FULL,
         domicile="Irlanda",
         inception="14/05/2019",
+        reliable_from=date(2020, 2, 1),
+        notes=(
+            "Serie Yahoo con un salto del -9,8% il 16/01/2020 senza riscontro negli altri ETF "
+            "sull'S&P 500 e prezzi spesso fermi nel 2019: usata dal 01/02/2020."
+        ),
     ),
     Instrument(
         ticker="SPXS.MI",
@@ -424,6 +429,80 @@ def default_benchmark(category: str) -> str:
     return instruments_in(category)[0].ticker
 
 
+# ---------------------------------------------------------------------------
+# Official indices (optional benchmark) and exchange rates
+# ---------------------------------------------------------------------------
+INDEX_NET_TR = "Total return netto"
+INDEX_GROSS_TR = "Total return lordo"
+INDEX_PRICE = "Prezzo (senza dividendi)"
+INDEX_RETURN_TYPES: tuple[str, ...] = (INDEX_NET_TR, INDEX_GROSS_TR, INDEX_PRICE)
+
+
+@dataclass(frozen=True)
+class BenchmarkIndex:
+    """An official index available as benchmark (series in its own currency)."""
+
+    ticker: str
+    name: str
+    short: str
+    currency: str
+    return_type: str
+    categories: tuple[str, ...]
+    provider: str
+    notes: str = ""
+
+
+# Verified on Yahoo Finance on 05/12/2026 (DECISIONS D-21). The net total return
+# variant (^SP500NTR) has a single quote on Yahoo and is therefore not usable.
+INDICES: tuple[BenchmarkIndex, ...] = (
+    BenchmarkIndex(
+        ticker="^SP500TR",
+        name="S&P 500 Total Return (dividendi lordi reinvestiti)",
+        short="S&P 500 TR",
+        currency="USD",
+        return_type=INDEX_GROSS_TR,
+        categories=(CAT_USA,),
+        provider="S&P Dow Jones Indices",
+    ),
+)
+
+# Yahoo Finance quotes ``EURxxx=X`` as units of currency per 1 EUR (verified 05/12/2026).
+FX_TICKERS: dict[str, str] = {
+    "USD": "EURUSD=X",
+    "GBP": "EURGBP=X",
+    "CHF": "EURCHF=X",
+    "JPY": "EURJPY=X",
+}
+SUPPORTED_CURRENCIES: tuple[str, ...] = ("EUR", *FX_TICKERS)
+
+_INDEX_BY_TICKER = {index.ticker: index for index in INDICES}
+
+
+def get_index(ticker: str) -> BenchmarkIndex | None:
+    """Return the configured official index for a Yahoo symbol, if any."""
+    return _INDEX_BY_TICKER.get(ticker)
+
+
+def indices_for(category: str) -> list[BenchmarkIndex]:
+    """Official indices that can be used as benchmark for a category."""
+    return [index for index in INDICES if category in index.categories]
+
+
+def normalise_currency(currency: str) -> str:
+    """Upper-case ISO code; Yahoo's ``GBp`` (pence) becomes ``GBP`` (scale is irrelevant)."""
+    return (currency or "").strip().upper()
+
+
+def curated_tickers() -> list[str]:
+    """Every symbol kept in the versioned cache: universe, official indices, exchange rates."""
+    return [i.ticker for i in UNIVERSE] + [i.ticker for i in INDICES] + list(FX_TICKERS.values())
+
+
+def is_curated(ticker: str) -> bool:
+    """True for symbols stored in the versioned cache (not in ``custom/``)."""
+    return ticker in _BY_TICKER or ticker in _INDEX_BY_TICKER or ticker in FX_TICKERS.values()
+
+
 EXAMPLE_CATEGORY = CAT_WORLD_ALL
 EXAMPLE_PERIOD = "5 anni"
 
@@ -457,8 +536,15 @@ DISCLAIMER = (
 
 BENCHMARK_PROXY_NOTE = (
     "Il benchmark è un proxy: per gli ETF si usa un ETF di riferimento quotato, non l'indice "
-    "ufficiale. Le serie total return degli indici ufficiali non sono disponibili gratuitamente; "
-    "il proxy include quindi i costi e gli errori di replica dello strumento di riferimento."
+    "ufficiale. Per la maggior parte delle categorie la serie total return dell'indice non è "
+    "disponibile gratuitamente; il proxy include quindi i costi e gli errori di replica dello "
+    "strumento di riferimento."
+)
+
+INDEX_BENCHMARK_NOTE = (
+    "Benchmark: indice ufficiale. La serie non contiene costi di replica, quindi la tracking "
+    "difference misura l'effetto complessivo di TER, costi di transazione, ritenute sui dividendi "
+    "e ricavi da prestito titoli dello strumento."
 )
 
 DATA_SOURCE = "Yahoo Finance (prezzi rettificati per i dividendi)"
