@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# Data: the curated cache is versioned (see DECISIONS.md D-06), custom tickers are not
+data/cache/custom/*
+!data/cache/custom/.gitkeep
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+
+# Streamlit secrets
+.streamlit/secrets.toml
+
+# Local artefacts
+*.log
+tmp/

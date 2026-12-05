@@ -1,0 +1,29 @@
+[project]
+name = "fundselector"
+version = "1.0.0"
+description = "Fund Selector: confronto sistematico di fondi ed ETF della stessa categoria."
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Flavio Francesco Pugliese" }]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = [".venv"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+ignore = ["RUF001", "RUF002", "RUF003"]  # Italian text uses typographic characters on purpose
+
+[tool.ruff.lint.isort]
+known-first-party = ["fundselector"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "src"]
+addopts = "-q"
+filterwarnings = ["ignore::DeprecationWarning:yfinance.*"]
+
+[tool.coverage.run]
+source = ["src/fundselector"]
+omit = ["src/fundselector/charts.py"]
