@@ -2,11 +2,14 @@
 
 [![Test](https://github.com/FlavioPgls/fund-selector/actions/workflows/ci.yml/badge.svg)](https://github.com/FlavioPgls/fund-selector/actions/workflows/ci.yml)
 [![Aggiornamento dati](https://github.com/FlavioPgls/fund-selector/actions/workflows/refresh-data.yml/badge.svg)](https://github.com/FlavioPgls/fund-selector/actions/workflows/refresh-data.yml)
+[![Apri l'app](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://fund-selector.streamlit.app)
 
 **Confronto sistematico di fondi ed ETF della stessa categoria.**
 Fund Selector mette a confronto da 2 a 5 strumenti su rendimento, rischio, fedeltà al benchmark e
 impatto dei costi, con metriche calcolate in modo trasparente su dati di mercato reali. Il risultato
 è una scheda PDF di quattro pagine con una conclusione motivata, scritta in forma condizionale e mai come raccomandazione.
+
+**Prova l'app online:** <https://fund-selector.streamlit.app>
 
 > Progetto dimostrativo a scopo didattico di [Flavio Francesco Pugliese](https://www.linkedin.com/in/flaviopugliese).
 > Non costituisce consulenza in materia di investimenti (vedi [Disclaimer](#limiti-e-disclaimer)).

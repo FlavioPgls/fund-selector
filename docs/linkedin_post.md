@@ -1,7 +1,6 @@
 # Testi per LinkedIn e CV
 
-Testi pronti da copiare. Prima di pubblicare sostituisci il segnaposto `<link app>` con l'indirizzo dell'app su Streamlit
-Community Cloud (vedi `DEPLOY.md`).
+Testi pronti da copiare.
 
 ---
 
@@ -13,7 +12,7 @@ Applicazione web in Python che confronta da 2 a 5 fondi o ETF della stessa categ
 rischio, fedeltà al benchmark e impatto dei costi, con dati di mercato reali e formule dichiarate.
 Confronta gli ETF anche con l'indice ufficiale, include la fiscalità italiana e legge i costi dal KID.
 Produce una scheda PDF di quattro pagine con una conclusione motivata e i limiti dell'analisi.
-Progetto dimostrativo a scopo didattico. <link app>
+Progetto dimostrativo a scopo didattico. https://fund-selector.streamlit.app
 
 ---
 
@@ -37,7 +36,7 @@ semplificata e mancano gli aspetti qualitativi (gestore, processo, rischio di co
 Stack: Python, pandas, Streamlit, Plotly, pytest, GitHub Actions.
 
 Strumento dimostrativo, non costituisce consulenza.
-App: <link app> · Codice: https://github.com/FlavioPgls/fund-selector
+App: https://fund-selector.streamlit.app · Codice: https://github.com/FlavioPgls/fund-selector
 
 ---
 
