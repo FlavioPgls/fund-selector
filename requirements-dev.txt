@@ -2,3 +2,6 @@
 pytest>=8.0
 pytest-cov>=5.0
 ruff>=0.6
+
+# Optional, only for scripts/take_screenshots.py (uses the system Chrome):
+#   pip install playwright

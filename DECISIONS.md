@@ -107,3 +107,18 @@ Tutti gli altri candidati (SWDA, XDWD, VWCE, CSSPX, VUAA, SPXS, EIMI, VFEM, XMME
 - **Data:** 05/12/2026
 - **Scelta:** figure matplotlib a dimensione fissa (`layout="constrained"`, nessun ritaglio `bbox_inches`), titoli dei grafici scritti nel font del documento e legende fuori dall'area dei dati; break-even mostrato come «riferimento» per lo strumento (o gli strumenti) con il valore finale più alto.
 - **Motivo:** il ritaglio automatico cambiava le proporzioni e provocava sovrapposizioni; le legende interne coprivano parte delle serie e le etichette nel grafico rischio/rendimento si sovrapponevano quando due strumenti erano molto vicini.
+
+### D-18 — Screenshot con Playwright, dipendenza facoltativa
+- **Data:** 05/12/2026
+- **Scelta:** `scripts/take_screenshots.py` usa Playwright con il Chrome installato nel sistema (`channel="chrome"`); Playwright **non** è in `requirements.txt` né in `requirements-dev.txt` (va installato a parte solo per rigenerare gli screenshot).
+- **Motivo:** è uno strumento di documentazione, non serve né all'app né ai test; evita di scaricare un browser in CI e su Streamlit Cloud.
+
+### D-19 — Titolo e legenda dei grafici Plotly in un unico blocco
+- **Data:** 05/12/2026
+- **Scelta:** nei grafici con più serie il titolo è il titolo della legenda (sopra le voci), invece di un titolo separato.
+- **Motivo:** su schermi stretti la legenda va a capo su più righe; con titolo e legenda separati si sovrapponevano. Così il blocco spinge in basso l'area del grafico e resta leggibile anche da mobile.
+
+### D-20 — Pari merito nella scorecard
+- **Data:** 05/12/2026
+- **Scelta:** posizioni a pari merito con lo stesso numero (1°, 1°, 3°); nella frequenza del primo posto un primo posto condiviso è diviso in parti uguali.
+- **Motivo:** coerenza con D-12: due ETF con lo stesso TER non devono risultare 1° e 2° sul criterio «Costi».

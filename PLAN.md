@@ -51,5 +51,5 @@ Ogni fase si chiude con test verdi e un commit (Conventional Commits).
 - [x] Confronto "fondo attivo vs ETF"
 
 ## Fase 8 — Documentazione finale
-- [ ] README, DEPLOY, `docs/linkedin_post.md`
-- [ ] Revisione `DECISIONS.md`, pulizia, ruff + test, tag `v1.0`
+- [x] README, DEPLOY, `docs/linkedin_post.md`
+- [x] Revisione `DECISIONS.md`, pulizia, ruff + test, tag `v1.0`

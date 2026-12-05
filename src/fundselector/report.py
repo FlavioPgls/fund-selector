@@ -108,8 +108,17 @@ def _num_axis(decimals: int = 0) -> FuncFormatter:
 def _date_axis(ax: object) -> None:
     import matplotlib.dates as mdates
 
+    # explicit locators (AutoDateLocator warns on some spans): about 4-8 ticks per chart
+    low, high = ax.get_xlim()  # type: ignore[attr-defined]
+    years = (high - low) / 365.25
+    if years <= 1.5:
+        locator: mdates.DateLocator = mdates.MonthLocator(bymonth=(1, 4, 7, 10))
+    elif years <= 4:
+        locator = mdates.MonthLocator(bymonth=(1, 7))
+    else:
+        locator = mdates.YearLocator(max(1, round(years / 7)))
+    ax.xaxis.set_major_locator(locator)  # type: ignore[attr-defined]
     ax.xaxis.set_major_formatter(mdates.DateFormatter("%m/%Y"))  # type: ignore[attr-defined]
-    ax.xaxis.set_major_locator(mdates.AutoDateLocator(maxticks=7))  # type: ignore[attr-defined]
 
 
 def _render(fig: Figure) -> io.BytesIO:
