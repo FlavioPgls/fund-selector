@@ -43,12 +43,12 @@ Ogni fase si chiude con test verdi e un commit (Conventional Commits).
 - [x] Screenshot desktop e mobile in `docs/screenshots/`
 
 ## Fase 7 — STRETCH
-- [ ] Scorecard con pesi personalizzabili e sensibilità
-- [ ] Metriche rolling (Sharpe, volatilità, tracking error 12 mesi)
-- [ ] Analisi per regimi di mercato
-- [ ] Esportazione Excel
-- [ ] Salvataggio/caricamento configurazione JSON
-- [ ] Confronto "fondo attivo vs ETF"
+- [x] Scorecard con pesi personalizzabili e sensibilità
+- [x] Metriche rolling (Sharpe, volatilità, tracking error 12 mesi)
+- [x] Analisi per regimi di mercato
+- [x] Esportazione Excel
+- [x] Salvataggio/caricamento configurazione JSON
+- [x] Confronto "fondo attivo vs ETF"
 
 ## Fase 8 — Documentazione finale
 - [ ] README, DEPLOY, `docs/linkedin_post.md`
