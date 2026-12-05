@@ -1,0 +1,202 @@
+{
+  "ACWI.MI": {
+    "currency": "EUR",
+    "custom": false,
+    "first_date": "2018-11-09",
+    "last_date": "2026-12-03",
+    "name": "Amundi MSCI All Country World Swap UCITS ETF EUR Acc",
+    "observations": 2046,
+    "source": "yahoo",
+    "updated_at": "2026-12-05T09:54:03"
+  },
+  "CSSPX.MI": {
+    "currency": "EUR",
+    "custom": false,
+    "first_date": "2010-05-19",
+    "last_date": "2026-12-03",
+    "name": "iShares Core S&P 500 UCITS ETF USD (Acc)",
+    "observations": 4204,
+    "source": "yahoo",
+    "updated_at": "2026-12-05T09:54:04"
+  },
+  "EIMI.MI": {
+    "currency": "EUR",
+    "custom": false,
+    "first_date": "2014-07-24",
+    "last_date": "2026-12-03",
+    "name": "iShares Core MSCI EM IMI UCITS ETF USD (Acc)",
+    "observations": 3101,
+    "source": "yahoo",
+    "updated_at": "2026-12-05T09:54:07"
+  },
+  "IEAC.MI": {
+    "currency": "EUR",
+    "custom": false,
+    "first_date": "2009-09-28",
+    "last_date": "2026-12-03",
+    "name": "iShares Core € Corp Bond UCITS ETF EUR (Dist)",
+    "observations": 4365,
+    "source": "yahoo",
+    "updated_at": "2026-12-05T09:54:12"
+  },
+  "PHAU.MI": {
+    "currency": "EUR",
+    "custom": false,
+    "first_date": "2009-01-02",
+    "last_date": "2026-12-03",
+    "name": "WisdomTree Physical Gold",
+    "observations": 4555,
+    "source": "yahoo",
+    "updated_at": "2026-12-05T09:54:15"
+  },
+  "SEGA.MI": {
+    "currency": "EUR",
+    "custom": false,
+    "first_date": "2010-01-18",
+    "last_date": "2026-12-03",
+    "name": "iShares Core € Govt Bond UCITS ETF EUR (Dist)",
+    "observations": 3978,
+    "source": "yahoo",
+    "updated_at": "2026-12-05T09:54:09"
+  },
+  "SGLD.MI": {
+    "currency": "EUR",
+    "custom": false,
+    "first_date": "2014-11-28",
+    "last_date": "2026-12-03",
+    "name": "Invesco Physical Gold ETC",
+    "observations": 3021,
+    "source": "yahoo",
+    "updated_at": "2026-12-05T09:54:14"
+  },
+  "SPXS.MI": {
+    "currency": "EUR",
+    "custom": false,
+    "first_date": "2010-05-20",
+    "last_date": "2026-12-03",
+    "name": "Invesco S&P 500 UCITS ETF",
+    "observations": 4158,
+    "source": "yahoo",
+    "updated_at": "2026-12-05T09:54:06"
+  },
+  "SWDA.MI": {
+    "currency": "EUR",
+    "custom": false,
+    "first_date": "2009-09-25",
+    "last_date": "2026-12-03",
+    "name": "iShares Core MSCI World UCITS ETF USD (Acc)",
+    "observations": 4366,
+    "source": "yahoo",
+    "updated_at": "2026-12-05T09:53:59"
+  },
+  "SWRD.MI": {
+    "currency": "EUR",
+    "custom": false,
+    "first_date": "2019-03-05",
+    "last_date": "2026-12-03",
+    "name": "State Street SPDR MSCI World UCITS ETF",
+    "observations": 1969,
+    "source": "yahoo",
+    "updated_at": "2026-12-05T09:54:01"
+  },
+  "VECP.MI": {
+    "currency": "EUR",
+    "custom": false,
+    "first_date": "2019-01-18",
+    "last_date": "2026-12-03",
+    "name": "Vanguard EUR Corporate Bond UCITS ETF",
+    "observations": 2001,
+    "source": "yahoo",
+    "updated_at": "2026-12-05T09:54:13"
+  },
+  "VFEM.MI": {
+    "currency": "EUR",
+    "custom": false,
+    "first_date": "2019-01-21",
+    "last_date": "2026-12-03",
+    "name": "Vanguard FTSE Emerging Markets UCITS ETF USD Distributing",
+    "observations": 2000,
+    "source": "yahoo",
+    "updated_at": "2026-12-05T09:54:07"
+  },
+  "VGEA.MI": {
+    "currency": "EUR",
+    "custom": false,
+    "first_date": "2020-01-14",
+    "last_date": "2026-12-03",
+    "name": "Vanguard EUR Eurozone Government Bond UCITS ETF EUR Accumulation",
+    "observations": 1753,
+    "source": "yahoo",
+    "updated_at": "2026-12-05T09:54:11"
+  },
+  "VUAA.MI": {
+    "currency": "EUR",
+    "custom": false,
+    "first_date": "2019-05-14",
+    "last_date": "2026-12-03",
+    "name": "Vanguard S&P 500 UCITS ETF USD Accumulation",
+    "observations": 1922,
+    "source": "yahoo",
+    "updated_at": "2026-12-05T09:54:05"
+  },
+  "VWCE.MI": {
+    "currency": "EUR",
+    "custom": false,
+    "first_date": "2020-01-14",
+    "last_date": "2026-12-03",
+    "name": "Vanguard FTSE All-World UCITS ETF USD Accumulation",
+    "observations": 1753,
+    "source": "yahoo",
+    "updated_at": "2026-12-05T09:54:02"
+  },
+  "VWRL.MI": {
+    "currency": "EUR",
+    "custom": false,
+    "first_date": "2019-01-18",
+    "last_date": "2026-12-03",
+    "name": "Vanguard FTSE All-World UCITS ETF",
+    "observations": 2001,
+    "source": "yahoo",
+    "updated_at": "2026-12-05T09:54:03"
+  },
+  "XBLC.MI": {
+    "currency": "EUR",
+    "custom": false,
+    "first_date": "2010-06-22",
+    "last_date": "2026-12-03",
+    "name": "Xtrackers II EUR Corporate Bond UCITS ETF 1C",
+    "observations": 3346,
+    "source": "yahoo",
+    "updated_at": "2026-12-05T09:54:13"
+  },
+  "XDWD.MI": {
+    "currency": "EUR",
+    "custom": false,
+    "first_date": "2014-07-22",
+    "last_date": "2026-12-03",
+    "name": "Xtrackers MSCI World UCITS ETF 1C",
+    "observations": 3132,
+    "source": "yahoo",
+    "updated_at": "2026-12-05T09:54:00"
+  },
+  "XGLE.MI": {
+    "currency": "EUR",
+    "custom": false,
+    "first_date": "2008-01-02",
+    "last_date": "2026-12-03",
+    "name": "Xtrackers II Eurozone Government Bond UCITS ETF 1C EUR",
+    "observations": 4499,
+    "source": "yahoo",
+    "updated_at": "2026-12-05T09:54:10"
+  },
+  "XMME.MI": {
+    "currency": "EUR",
+    "custom": false,
+    "first_date": "2017-10-03",
+    "last_date": "2026-12-03",
+    "name": "Xtrackers MSCI Emerging Markets UCITS ETF 1C",
+    "observations": 2327,
+    "source": "yahoo",
+    "updated_at": "2026-12-05T09:54:08"
+  }
+}
