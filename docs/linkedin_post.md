@@ -1,7 +1,7 @@
 # Testi per LinkedIn e CV
 
-Testi pronti da copiare. Prima di pubblicare sostituisci i segnaposto `<link app>` e `<link GitHub>`
-con gli indirizzi reali (vedi `DEPLOY.md`).
+Testi pronti da copiare. Prima di pubblicare sostituisci il segnaposto `<link app>` con l'indirizzo dell'app su Streamlit
+Community Cloud (vedi `DEPLOY.md`).
 
 ---
 
@@ -37,7 +37,7 @@ semplificata e mancano gli aspetti qualitativi (gestore, processo, rischio di co
 Stack: Python, pandas, Streamlit, Plotly, pytest, GitHub Actions.
 
 Strumento dimostrativo, non costituisce consulenza.
-App: <link app> · Codice: <link GitHub>
+App: <link app> · Codice: https://github.com/FlavioPgls/fund-selector
 
 ---
 

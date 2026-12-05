@@ -1,5 +1,8 @@
 # Fund Selector
 
+[![Test](https://github.com/FlavioPgls/fund-selector/actions/workflows/ci.yml/badge.svg)](https://github.com/FlavioPgls/fund-selector/actions/workflows/ci.yml)
+[![Aggiornamento dati](https://github.com/FlavioPgls/fund-selector/actions/workflows/refresh-data.yml/badge.svg)](https://github.com/FlavioPgls/fund-selector/actions/workflows/refresh-data.yml)
+
 **Confronto sistematico di fondi ed ETF della stessa categoria.**
 Fund Selector mette a confronto da 2 a 5 strumenti su rendimento, rischio, fedeltà al benchmark e
 impatto dei costi, con metriche calcolate in modo trasparente su dati di mercato reali. Il risultato
@@ -107,7 +110,7 @@ flowchart LR
 Requisiti: Python 3.11 o superiore (sviluppato e testato con 3.12).
 
 ```bash
-git clone https://github.com/<utente>/fund-selector.git
+git clone https://github.com/FlavioPgls/fund-selector.git
 cd fund-selector
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt

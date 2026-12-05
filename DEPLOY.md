@@ -10,7 +10,7 @@ Guida passo passo per mettere online Fund Selector gratuitamente su
   in `data/cache/` (i CSV e `manifest.json` sono versionati di proposito: vedi sotto).
 
 ```bash
-git remote add origin https://github.com/<utente>/fund-selector.git
+git remote add origin https://github.com/FlavioPgls/fund-selector.git
 git push -u origin main
 git push origin --tags       # facoltativo: pubblica anche i tag di rilascio (v1.0, v1.1)
 ```
@@ -31,7 +31,7 @@ Controlla che l'output di `refresh_data.py` non riporti errori e che l'app **non
 
 1. Su <https://share.streamlit.io> scegli **Create app → Deploy a public app from GitHub**.
 2. Compila:
-   - **Repository:** `<utente>/fund-selector`
+   - **Repository:** `FlavioPgls/fund-selector`
    - **Branch:** `main`
    - **Main file path:** `app.py`
    - **App URL:** ad esempio `fund-selector` (diventa `https://fund-selector.streamlit.app`)
