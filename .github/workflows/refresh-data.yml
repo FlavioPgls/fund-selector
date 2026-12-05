@@ -1,0 +1,69 @@
+name: Aggiornamento dati
+
+# Every Saturday morning (UTC), after the Friday close of Borsa Italiana, the cache of
+# market data in data/cache/ is refreshed from Yahoo Finance and committed when it
+# changed. Streamlit Community Cloud redeploys the app automatically on every push.
+# GitHub disables scheduled workflows after 60 days without activity in the repository:
+# re-enable it from the Actions tab, or start it by hand with "Run workflow".
+
+on:
+  schedule:
+    - cron: "0 6 * * 6"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: refresh-data
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: Download market data from Yahoo Finance
+        # A ticker that fails keeps its previous cache: the others are still updated.
+        run: |
+          python scripts/refresh_data.py || echo "::warning::Alcuni ticker non sono stati aggiornati (vedi log)."
+
+      - name: Check that the cache contains real data only
+        run: |
+          python - <<'EOF'
+          import json, sys
+          manifest = json.load(open("data/cache/manifest.json", encoding="utf-8"))
+          synthetic = [t for t, e in manifest.items() if e.get("source") != "yahoo"]
+          if synthetic:
+              sys.exit(f"Serie non provenienti da Yahoo Finance in cache: {synthetic}")
+          print(f"{len(manifest)} serie verificate.")
+          EOF
+
+      - name: Tests
+        env:
+          MPLBACKEND: Agg
+        run: pytest -q
+
+      - name: Commit the refreshed cache
+        run: |
+          if git diff --quiet -- data/cache; then
+            echo "Nessuna variazione dei dati."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/cache
+          git commit -m "chore(data): aggiornamento automatico della cache dei prezzi"
+          git push
