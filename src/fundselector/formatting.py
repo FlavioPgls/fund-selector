@@ -7,9 +7,12 @@ from __future__ import annotations
 
 import math
 from datetime import date, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pandas as pd
+
+if TYPE_CHECKING:
+    from fundselector.metrics import MetricSpec
 
 NA = "n.d."
 
@@ -106,3 +109,29 @@ def fmt_ter(value: float | None) -> str:
     if is_missing(value):
         return NA
     return f"{fmt_pct(value, 2)} (indicativo)"
+
+
+METRIC_DECIMALS: dict[str, int] = {
+    "var95": 2,
+    "cvar95": 2,
+    "tracking_difference": 2,
+    "tracking_error": 2,
+    "alpha": 2,
+}
+
+
+def format_metric(value: Any, spec: MetricSpec) -> str:
+    """Format a table value according to the metric kind (pct, ratio, date, days)."""
+    if value is None or (not isinstance(value, pd.Timestamp) and is_missing(value)):
+        return NA
+    if isinstance(value, pd.Timestamp) and value is pd.NaT:
+        return NA
+    if spec.kind == "pct":
+        return fmt_pct(float(value), METRIC_DECIMALS.get(spec.key, 1))
+    if spec.kind == "ratio":
+        return fmt_ratio(float(value), 2)
+    if spec.kind == "date":
+        return fmt_date(value)
+    if spec.kind == "days":
+        return fmt_days(int(value))
+    return str(value)

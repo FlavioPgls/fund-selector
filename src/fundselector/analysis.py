@@ -73,6 +73,7 @@ class Selection:
     custom_end: date | None = None
     risk_free: float = config.DEFAULT_RISK_FREE
     csv_series: dict[str, pd.Series] = field(default_factory=dict)
+    synthetic_csv: tuple[str, ...] = ()  # CSV files that declare themselves synthetic
 
     def all_refs(self) -> list[InstrumentRef]:
         """Selected instruments followed by the benchmark when it is not among them."""
@@ -91,6 +92,7 @@ class Selection:
             str(self.custom_start),
             str(self.custom_end),
             f"{self.risk_free:.6f}",
+            ",".join(sorted(self.synthetic_csv)),
         ]
         for label in sorted(self.csv_series):
             series = self.csv_series[label]
@@ -202,8 +204,13 @@ def load_series(
                 )
             raw = selection.csv_series[ref.label]
             cleaned, report = clean_series(raw, ref.label)
+            synthetic = ref.label in selection.synthetic_csv
             infos[ref.label] = InstrumentInfo(
-                ref.label, "CSV", ref.label, config.SOURCE_USER_CSV, "EUR (dichiarata dall'utente)"
+                ref.label,
+                "CSV",
+                f"{ref.label} ({config.SYNTHETIC_LABEL})" if synthetic else ref.label,
+                config.SOURCE_SYNTHETIC if synthetic else config.SOURCE_USER_CSV,
+                "EUR (dichiarata dall'utente)",
             )
         else:
             inst = config.get_instrument(ref.ticker)

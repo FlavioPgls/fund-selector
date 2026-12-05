@@ -13,7 +13,9 @@ extend-exclude = [".venv"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
-ignore = ["RUF001", "RUF002", "RUF003"]  # Italian text uses typographic characters on purpose
+# RUF001-3: Italian text uses typographic characters on purpose.
+# E501: line length is enforced by `ruff format`; long Italian UI strings are allowed.
+ignore = ["RUF001", "RUF002", "RUF003", "E501"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["fundselector"]

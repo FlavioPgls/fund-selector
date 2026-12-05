@@ -8,11 +8,15 @@ compares and explains, it never recommends buying anything.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 import pandas as pd
 
 from fundselector.formatting import fmt_date, fmt_eur, fmt_pct, fmt_ratio, fmt_years
 from fundselector.metrics import best_and_worst
+
+if TYPE_CHECKING:
+    from fundselector.analysis import AnalysisResult
 
 CRITERIA: tuple[str, ...] = (
     "Rendimento",
@@ -250,3 +254,28 @@ def build_conclusion(inp: ConclusionInputs) -> Conclusion:
         "controparte, fiscalità e aspetti ESG.",
     ]
     return Conclusion(intro=intro, criteria=sentences, profiles=profiles, limits=limits)
+
+
+def inputs_from_analysis(
+    result: AnalysisResult,
+    cost_table: pd.DataFrame | None = None,
+    cost_assumptions: str | None = None,
+    criteria: tuple[str, ...] = CRITERIA,
+) -> ConclusionInputs:
+    """Collect the conclusion inputs from an analysis result."""
+    return ConclusionInputs(
+        labels=list(result.labels),
+        names={label: result.name(label) for label in result.labels},
+        metrics=result.metrics,
+        bench=result.bench,
+        benchmark=result.benchmark,
+        ters={label: result.infos[label].ter for label in result.labels},
+        start=result.start,
+        end=result.end,
+        years=result.years,
+        risk_free=result.selection.risk_free,
+        category=result.selection.category,
+        cost_table=cost_table,
+        cost_assumptions=cost_assumptions,
+        criteria=criteria,
+    )
