@@ -43,16 +43,24 @@ def home() -> None:
             "e dai limiti dell'analisi, esportabile in una scheda PDF di 4 pagine.",
         ),
     ]
-    for col, (title, text) in zip(st.columns(3), cards, strict=True):
-        col.markdown(
-            f"<div class='fs-card'><h4>{title}</h4><p>{text}</p></div>", unsafe_allow_html=True
+    # CSS grid instead of st.columns: the cards move to a new row when they would get too
+    # narrow, instead of squeezing the text (and breaking words) at medium widths.
+    st.markdown(
+        "<div class='fs-grid' style='--fs-min: 220px'>"
+        + "".join(
+            f"<div class='fs-card'><h4>{title}</h4><p>{text}</p></div>" for title, text in cards
         )
+        + "</div>",
+        unsafe_allow_html=True,
+    )
 
     st.write("")
-    left, right, _ = st.columns([1.1, 1.4, 2])
-    if left.button("Inizia dalla selezione", type="primary", icon=":material/tune:"):
+    # A horizontal container sizes each button to its label and wraps on narrow screens,
+    # so the labels are never truncated (fixed-width columns cut them at medium widths).
+    actions = st.container(horizontal=True, gap="small")
+    if actions.button("Inizia dalla selezione", type="primary", icon=":material/tune:"):
         st.switch_page(ui.PAGE_SELECTION)
-    if right.button("Carica un confronto di esempio", icon=":material/play_arrow:"):
+    if actions.button("Carica un confronto di esempio", icon=":material/play_arrow:"):
         ui.load_example()
         st.switch_page(ui.PAGE_PERFORMANCE)
     example = ", ".join(i.short for i in config.instruments_in(config.EXAMPLE_CATEGORY))
@@ -63,7 +71,6 @@ def home() -> None:
 
     st.divider()
     st.subheader("Come si usa")
-    steps = st.columns(5)
     flow = [
         ("1", "Selezione", "categoria, strumenti, benchmark, periodo"),
         ("2", "Performance e rischio", "metriche e grafici sul periodo comune"),
@@ -71,12 +78,16 @@ def home() -> None:
         ("4", "Costi", "simulazione prospettica a parità di rendimento lordo"),
         ("5", "Scheda PDF", "conclusione modificabile e download"),
     ]
-    for col, (num, title, text) in zip(steps, flow, strict=True):
-        col.markdown(
+    st.markdown(
+        "<div class='fs-grid' style='--fs-min: 150px'>"
+        + "".join(
             f"<div class='fs-card'><div class='fs-kicker'>Passo {num}</div><h4>{title}</h4>"
-            f"<p>{text}</p></div>",
-            unsafe_allow_html=True,
+            f"<p>{text}</p></div>"
+            for num, title, text in flow
         )
+        + "</div>",
+        unsafe_allow_html=True,
+    )
 
     st.divider()
     st.caption(ui.data_status_text())

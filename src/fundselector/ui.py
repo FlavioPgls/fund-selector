@@ -48,6 +48,8 @@ CSS = """
             background: #FFFFFF; height: 100%;}
   .fs-card h4 {margin: 0 0 0.35rem 0; color: #1F3A5F; font-size: 1.05rem;}
   .fs-card p {margin: 0; color: #3A4553; font-size: 0.95rem; line-height: 1.45;}
+  .fs-grid {display: grid; gap: 1rem; margin-bottom: 0.5rem;
+            grid-template-columns: repeat(auto-fit, minmax(var(--fs-min, 220px), 1fr));}
   .fs-kicker {text-transform: uppercase; font-size: 0.72rem; letter-spacing: 0.08em;
               color: #5B6675; font-weight: 600;}
   .fs-disclaimer {border-left: 3px solid #1F3A5F; background: #F2F4F7; padding: 0.8rem 1rem;
