@@ -67,3 +67,43 @@ Tutti gli altri candidati (SWDA, XDWD, VWCE, CSSPX, VUAA, SPXS, EIMI, VFEM, XMME
 - **Data:** 05/12/2026
 - **Scelta:** `fpdf2`.
 - **Motivo:** API semplice, tabelle native, nessuna dipendenza di sistema. ReportLab è più potente ma più verboso per un documento di 4 pagine.
+
+### D-10 — Versione di Python per il deploy: `.python-version`
+- **Data:** 05/12/2026
+- **Scelta:** file `.python-version` con `3.12` invece di `runtime.txt`.
+- **Motivo:** Streamlit Community Cloud fa scegliere la versione di Python nelle impostazioni avanzate dell'app e non legge `runtime.txt` (che appartiene ad altre piattaforme); `.python-version` è letto da `uv`/`pyenv` in locale. La versione va comunque selezionata al primo deploy (vedi `DEPLOY.md`).
+
+### D-11 — Lunghezza delle righe: E501 ignorata in ruff
+- **Data:** 05/12/2026
+- **Scelta:** `ruff format` (line-length 100) impone la lunghezza del codice; la regola E501 è disattivata.
+- **Motivo:** molte stringhe sono testi in italiano per l'interfaccia e il PDF: spezzarle a forza le renderebbe meno leggibili da rivedere senza alcun beneficio.
+
+### D-12 — Pari merito alla precisione mostrata
+- **Data:** 05/12/2026
+- **Scelta:** migliore/peggiore (▲/▼ nelle tabelle, frasi della conclusione) sono determinati **dopo l'arrotondamento al numero di decimali mostrato**; in caso di pari merito tutti gli strumenti in parità sono evidenziati e citati («VWCE e VWRL»). Se tutti i valori coincidono non si evidenzia nulla.
+- **Motivo:** con dati reali capitano valori praticamente identici (es. Sharpe 0,6839 e 0,6831, oppure due ETF con lo stesso TER): indicare un solo «migliore» sulla base di cifre non mostrate sarebbe fuorviante per il lettore.
+
+### D-13 — Navigazione con `st.navigation`
+- **Data:** 05/12/2026
+- **Scelta:** `app.py` definisce le pagine con `st.navigation`/`st.Page` (sezioni Analisi, Risultati, Informazioni); i file restano in `pages/` con i nomi del brief.
+- **Motivo:** consente la home come funzione, titoli e icone in italiano e un ordine esplicito; lo stato persistente usa chiavi `p_*` perché le chiavi dei widget vengono rimosse quando si cambia pagina.
+
+### D-14 — Pagina aggiuntiva per la scorecard (STRETCH)
+- **Data:** 05/12/2026
+- **Scelta:** la scorecard illustrativa è una pagina a sé (`pages/7_Scorecard_Illustrativa.py`) invece di una sezione della pagina 5.
+- **Motivo:** la pagina 5 resta dedicata alla scheda PDF; la scorecard ha molti controlli (pesi, metodo, sensibilità) e un avviso esplicito che non si tratta di una raccomandazione.
+
+### D-15 — Frequenza dei rendimenti per il tracking error
+- **Data:** 05/12/2026
+- **Scelta:** la pagina del benchmark consente di calcolare le metriche relative su rendimenti giornalieri (default), settimanali o mensili.
+- **Motivo:** su prezzi di chiusura di borsa il tracking error giornaliero include rumore di mercato (spread, prezzi non sincronizzati) e risulta più alto di quello pubblicato sul NAV; le frequenze più basse lo attenuano. Il PDF usa la frequenza giornaliera e lo dichiara.
+
+### D-16 — Fonte dei dati anagrafici
+- **Data:** 05/12/2026
+- **Scelta:** ISIN, TER, indice, politica dei proventi e replica sono stati verificati sulle schede justETF il 05/12/2026 e sono sempre etichettati come «indicativi, da verificare sul KID».
+- **Motivo:** il TER può cambiare nel tempo e il KID è il documento ufficiale; l'app non scarica i KID.
+
+### D-17 — Impaginazione della scheda PDF
+- **Data:** 05/12/2026
+- **Scelta:** figure matplotlib a dimensione fissa (`layout="constrained"`, nessun ritaglio `bbox_inches`), titoli dei grafici scritti nel font del documento e legende fuori dall'area dei dati; break-even mostrato come «riferimento» per lo strumento (o gli strumenti) con il valore finale più alto.
+- **Motivo:** il ritaglio automatico cambiava le proporzioni e provocava sovrapposizioni; le legende interne coprivano parte delle serie e le etichette nel grafico rischio/rendimento si sovrapponevano quando due strumenti erano molto vicini.

@@ -100,3 +100,19 @@ def test_each_criterion_alone_is_stable(criterion: str) -> None:
     a = build_conclusion(make_inputs(criteria=(criterion,))).to_text()
     b = build_conclusion(make_inputs(criteria=(criterion,))).to_text()
     assert a == b
+
+
+def test_ties_are_reported_for_all_instruments() -> None:
+    # BBB and CCC share the lowest TER: both must be named, and both "emerge" on costs
+    inputs = make_inputs(ters={"AAA": 0.0020, "BBB": 0.0012, "CCC": 0.0012})
+    conclusion = build_conclusion(inputs)
+    text = conclusion.to_text()
+    assert "TER indicativo più basso è quello di BBB e CCC (0,12%)" in text
+    assert "minimo costo" in conclusion.profiles[2]
+
+
+def test_values_equal_at_display_precision_are_ties() -> None:
+    metrics = make_inputs().metrics.copy()
+    metrics["sharpe"] = [0.6839, 0.6831, 0.40]  # both shown as 0,68
+    text = build_conclusion(make_inputs(metrics=metrics)).to_text()
+    assert "il valore più alto è di AAA e BBB (0,68)" in text

@@ -390,14 +390,23 @@ def metrics_table(
     return pd.DataFrame.from_dict(rows, orient="index")
 
 
-def best_and_worst(values: pd.Series, higher_is_better: bool) -> tuple[str | None, str | None]:
-    """Labels of the best and worst instrument (ties broken by label, deterministically)."""
+def rank_groups(
+    values: pd.Series, higher_is_better: bool, decimals: int | None = None
+) -> tuple[list[str], list[str]]:
+    """Labels sharing the best and the worst value (ties included, sorted by label).
+
+    ``decimals`` rounds the values first, so that instruments that look identical in a
+    table (e.g. 0,68 and 0,68) are treated as tied. Returns two empty lists when fewer
+    than two values are available or when all values are equal.
+    """
     clean = values.dropna().astype(float)
     if len(clean) < 2:
-        return None, None
-    frame = pd.DataFrame({"v": clean, "k": clean.index.astype(str)})
-    ordered = frame.sort_values(["v", "k"], ascending=[not higher_is_better, True])
-    best, worst = str(ordered.index[0]), str(ordered.index[-1])
-    if ordered["v"].iloc[0] == ordered["v"].iloc[-1]:
-        return None, None
+        return [], []
+    rounded = clean.round(decimals) if decimals is not None else clean
+    if rounded.nunique() == 1:
+        return [], []
+    best_value = rounded.max() if higher_is_better else rounded.min()
+    worst_value = rounded.min() if higher_is_better else rounded.max()
+    best = sorted(str(k) for k, v in rounded.items() if v == best_value)
+    worst = sorted(str(k) for k, v in rounded.items() if v == worst_value)
     return best, worst

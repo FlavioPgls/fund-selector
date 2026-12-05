@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 import pandas as pd
 
 from fundselector.formatting import fmt_date, fmt_eur, fmt_pct, fmt_ratio, fmt_years
-from fundselector.metrics import best_and_worst
+from fundselector.metrics import rank_groups
 
 if TYPE_CHECKING:
     from fundselector.analysis import AnalysisResult
@@ -89,119 +89,141 @@ def _horizon_word(years: float) -> str:
     return "relativamente lungo"
 
 
-def _criterion_return(inp: ConclusionInputs, winners: dict[str, str | None]) -> str | None:
+Winners = dict[str, list[str]]
+
+
+def _who(labels: list[str]) -> str:
+    return _join(labels)
+
+
+def _verb(labels: list[str], singular: str, plural: str) -> str:
+    return singular if len(labels) == 1 else plural
+
+
+def _criterion_return(inp: ConclusionInputs, winners: Winners) -> str | None:
     col = inp.metrics.loc[inp.labels, "cagr"]
-    best, worst = best_and_worst(col, higher_is_better=True)
+    best, worst = rank_groups(col, higher_is_better=True, decimals=3)
     winners["Rendimento"] = best
-    if best is None or worst is None:
+    if not best:
         return None
     dd = inp.metrics.loc[inp.labels, "max_drawdown"]
-    _, deepest = best_and_worst(dd, higher_is_better=True)
+    _, deepest = rank_groups(dd, higher_is_better=True, decimals=3)
     text = (
-        f"Nel periodo analizzato {best} ha registrato il rendimento annualizzato più alto "
-        f"({fmt_pct(col[best])})"
+        f"Nel periodo analizzato {_who(best)} {_verb(best, 'ha', 'hanno')} registrato il "
+        f"rendimento annualizzato più alto ({fmt_pct(col[best[0]])})"
     )
-    if deepest == best:
-        text += f" ma anche il drawdown massimo più profondo ({fmt_pct(dd[best])})"
-    return text + f"; il più basso è quello di {worst} ({fmt_pct(col[worst])})."
+    if len(best) == 1 and best == deepest:
+        text += f" ma anche il drawdown massimo più profondo ({fmt_pct(dd[best[0]])})"
+    return text + f"; il più basso è quello di {_who(worst)} ({fmt_pct(col[worst[0]])})."
 
 
-def _criterion_risk(inp: ConclusionInputs, winners: dict[str, str | None]) -> str | None:
+def _criterion_risk(inp: ConclusionInputs, winners: Winners) -> str | None:
     col = inp.metrics.loc[inp.labels, "volatility"]
-    best, worst = best_and_worst(col, higher_is_better=False)
+    best, worst = rank_groups(col, higher_is_better=False, decimals=3)
     winners["Rischio"] = best
-    if best is None or worst is None:
+    if not best:
         return None
     return (
-        f"La volatilità annualizzata più contenuta è quella di {best} ({fmt_pct(col[best])}), "
-        f"la più elevata quella di {worst} ({fmt_pct(col[worst])})."
+        f"La volatilità annualizzata più contenuta è quella di {_who(best)} "
+        f"({fmt_pct(col[best[0]])}), la più elevata quella di {_who(worst)} "
+        f"({fmt_pct(col[worst[0]])})."
     )
 
 
-def _criterion_sharpe(inp: ConclusionInputs, winners: dict[str, str | None]) -> str | None:
+def _criterion_sharpe(inp: ConclusionInputs, winners: Winners) -> str | None:
     col = inp.metrics.loc[inp.labels, "sharpe"]
-    best, worst = best_and_worst(col, higher_is_better=True)
+    best, worst = rank_groups(col, higher_is_better=True, decimals=2)
     winners["Rendimento per unità di rischio"] = best
-    if best is None or worst is None:
+    if not best:
         return None
     return (
         f"Rapportando il rendimento al rischio (Sharpe ratio, tasso privo di rischio ipotizzato "
-        f"{fmt_pct(inp.risk_free)}), il valore più alto è di {best} ({fmt_ratio(col[best])}), "
-        f"il più basso di {worst} ({fmt_ratio(col[worst])})."
+        f"{fmt_pct(inp.risk_free)}), il valore più alto è di {_who(best)} "
+        f"({fmt_ratio(col[best[0]])}), il più basso di {_who(worst)} ({fmt_ratio(col[worst[0]])})."
     )
 
 
-def _criterion_drawdown(inp: ConclusionInputs, winners: dict[str, str | None]) -> str | None:
+def _criterion_drawdown(inp: ConclusionInputs, winners: Winners) -> str | None:
     col = inp.metrics.loc[inp.labels, "max_drawdown"]
-    best, worst = best_and_worst(col, higher_is_better=True)
+    best, worst = rank_groups(col, higher_is_better=True, decimals=3)
     winners["Drawdown"] = best
-    if best is None or worst is None:
+    if not best:
         return None
-    trough = inp.metrics.loc[worst, "dd_trough"]
-    when = f", con minimo il {fmt_date(trough)}" if pd.notna(trough) else ""
+    when = ""
+    if (
+        len(worst) == 1
+        and "dd_trough" in inp.metrics
+        and pd.notna(inp.metrics.loc[worst[0], "dd_trough"])
+    ):
+        when = f", con minimo il {fmt_date(inp.metrics.loc[worst[0], 'dd_trough'])}"
     return (
-        f"Il massimo drawdown meno profondo è stato quello di {best} ({fmt_pct(col[best])}); "
-        f"il più profondo quello di {worst} ({fmt_pct(col[worst])}{when})."
+        f"Il massimo drawdown meno profondo è stato quello di {_who(best)} "
+        f"({fmt_pct(col[best[0]])}); il più profondo quello di {_who(worst)} "
+        f"({fmt_pct(col[worst[0]])}{when})."
     )
 
 
-def _criterion_tracking(inp: ConclusionInputs, winners: dict[str, str | None]) -> str | None:
+def _criterion_tracking(inp: ConclusionInputs, winners: Winners) -> str | None:
     others = [lab for lab in inp.labels if lab != inp.benchmark]
     te = inp.bench.loc[others, "tracking_error"].dropna() if others else pd.Series(dtype=float)
-    winners["Fedeltà al benchmark"] = None
+    winners["Fedeltà al benchmark"] = []
     if te.empty:
         return None
     td = inp.bench.loc[te.index, "tracking_difference"]
     if len(te) == 1:
-        label = te.index[0]
-        winners["Fedeltà al benchmark"] = label
+        label = str(te.index[0])
+        winners["Fedeltà al benchmark"] = [label]
         return (
             f"Rispetto al benchmark (proxy: {inp.benchmark}), {label} presenta un tracking error "
             f"di {fmt_pct(te[label], 2)} e una tracking difference annua di "
             f"{fmt_pct(td[label], 2, sign=True)}."
         )
-    best, worst = best_and_worst(te, higher_is_better=False)
+    best, worst = rank_groups(te, higher_is_better=False, decimals=4)
     winners["Fedeltà al benchmark"] = best
-    if best is None or worst is None:
+    if not best:
         return None
-    td_best, td_worst = best_and_worst(td, higher_is_better=True)
     text = (
         f"Rispetto al benchmark (proxy: {inp.benchmark}), il tracking error più basso è quello di "
-        f"{best} ({fmt_pct(te[best], 2)}), il più alto di {worst} ({fmt_pct(te[worst], 2)})"
+        f"{_who(best)} ({fmt_pct(te[best[0]], 2)}), il più alto di {_who(worst)} "
+        f"({fmt_pct(te[worst[0]], 2)})"
     )
-    if td_best and td_worst:
+    td_best, td_worst = rank_groups(td, higher_is_better=True, decimals=4)
+    if td_best:
         text += (
-            f"; la tracking difference annua va da {fmt_pct(td[td_worst], 2, sign=True)} "
-            f"({td_worst}) a {fmt_pct(td[td_best], 2, sign=True)} ({td_best})"
+            f"; la tracking difference annua va da {fmt_pct(td[td_worst[0]], 2, sign=True)} "
+            f"({_who(td_worst)}) a {fmt_pct(td[td_best[0]], 2, sign=True)} ({_who(td_best)})"
         )
     return text + "."
 
 
-def _criterion_costs(inp: ConclusionInputs, winners: dict[str, str | None]) -> str | None:
+def _criterion_costs(inp: ConclusionInputs, winners: Winners) -> str | None:
     ters = pd.Series({lab: inp.ters.get(lab) for lab in inp.labels}, dtype="float64").dropna()
-    winners["Costi"] = None
+    winners["Costi"] = []
     if len(ters) < 2:
         return None
-    best, worst = best_and_worst(ters, higher_is_better=False)
+    best, worst = rank_groups(ters, higher_is_better=False, decimals=4)
     winners["Costi"] = best
-    if best is None or worst is None:
+    if not best:
         return (
             f"Gli strumenti hanno lo stesso TER indicativo ({fmt_pct(ters.iloc[0], 2)}): "
             "sui costi correnti non emergono differenze."
         )
     text = (
-        f"Il TER indicativo più basso è quello di {best} ({fmt_pct(ters[best], 2)}), il più alto "
-        f"quello di {worst} ({fmt_pct(ters[worst], 2)})"
+        f"Il TER indicativo più basso è quello di {_who(best)} ({fmt_pct(ters[best[0]], 2)}), il "
+        f"più alto quello di {_who(worst)} ({fmt_pct(ters[worst[0]], 2)})"
     )
     table = inp.cost_table
     if table is not None and len(table) >= 2:
-        top, bottom = table.index[0], table.index[-1]
-        gap = table.loc[top, "final_net"] - table.loc[bottom, "final_net"]
-        assumptions = f" ({inp.cost_assumptions})" if inp.cost_assumptions else ""
-        text += (
-            f". Con le ipotesi del simulatore{assumptions}, la differenza di valore finale tra "
-            f"{top} e {bottom} sarebbe di {fmt_eur(gap, 0)}"
-        )
+        top, bottom = rank_groups(table["final_net"], higher_is_better=True, decimals=0)
+        if top:
+            high = table.loc[top[0], "final_net"]
+            low = table.loc[bottom[0], "final_net"]
+            assumptions = f" ({inp.cost_assumptions})" if inp.cost_assumptions else ""
+            text += (
+                f". Con le ipotesi del simulatore{assumptions}, il valore finale più alto sarebbe "
+                f"quello di {_who(top)} ({fmt_eur(high, 0)}), il più basso quello di "
+                f"{_who(bottom)} ({fmt_eur(low, 0)}): una differenza di {fmt_eur(high - low, 0)}"
+            )
     return text + "."
 
 
@@ -224,7 +246,7 @@ def build_conclusion(inp: ConclusionInputs) -> Conclusion:
         f"({fmt_years(inp.years)}) evidenzia quanto segue. Le osservazioni descrivono il passato "
         "e non costituiscono una raccomandazione."
     )
-    winners: dict[str, str | None] = {}
+    winners: Winners = {}
     sentences: list[str] = []
     for criterion in inp.criteria:
         sentence = _BUILDERS[criterion](inp, winners)
@@ -233,7 +255,7 @@ def build_conclusion(inp: ConclusionInputs) -> Conclusion:
 
     profiles: list[str] = []
     for label in inp.labels:
-        tops = [PROFILE_LABELS[c] for c in inp.criteria if winners.get(c) == label]
+        tops = [PROFILE_LABELS[c] for c in inp.criteria if label in winners.get(c, [])]
         if tops:
             profiles.append(f"{label} emerge per: {_join(tops)}.")
         else:

@@ -20,6 +20,7 @@ from fundselector.data import (
     cache_status,
     clean_series,
     frequency_label,
+    frequency_plural,
     get_series,
     infer_periods_per_year,
     monthly_returns,
@@ -165,6 +166,10 @@ class AnalysisResult:
     @property
     def frequency(self) -> str:
         return frequency_label(self.periods_per_year)
+
+    @property
+    def frequency_plural(self) -> str:
+        return frequency_plural(self.periods_per_year)
 
     @property
     def benchmark_is_external(self) -> bool:

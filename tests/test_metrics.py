@@ -7,7 +7,6 @@ import pytest
 from fundselector.metrics import (
     METRIC_SPECS,
     annualized_volatility,
-    best_and_worst,
     cagr,
     calendar_year_returns,
     calmar_ratio,
@@ -20,6 +19,7 @@ from fundselector.metrics import (
     metrics_table,
     monthly_stats,
     periodic_risk_free,
+    rank_groups,
     rolling_returns,
     rolling_sharpe,
     rolling_volatility,
@@ -188,9 +188,13 @@ def test_compute_metrics_and_table() -> None:
     assert single["max_drawdown"] == pytest.approx(101 / 102 - 1)
 
 
-def test_best_and_worst_is_deterministic() -> None:
+def test_rank_groups_handles_ties() -> None:
     values = pd.Series({"B": 0.05, "A": 0.05, "C": 0.01})
-    assert best_and_worst(values, higher_is_better=True) == ("A", "C")  # tie broken by label
-    assert best_and_worst(values, higher_is_better=False) == ("C", "B")
-    assert best_and_worst(pd.Series({"A": 1.0, "B": 1.0}), True) == (None, None)
-    assert best_and_worst(pd.Series({"A": 1.0}), True) == (None, None)
+    assert rank_groups(values, higher_is_better=True) == (["A", "B"], ["C"])
+    assert rank_groups(values, higher_is_better=False) == (["C"], ["A", "B"])
+    assert rank_groups(pd.Series({"A": 1.0, "B": 1.0}), True) == ([], [])
+    assert rank_groups(pd.Series({"A": 1.0}), True) == ([], [])
+    # 0.6839 and 0.6831 both display as 0,68: tied at two decimals, distinct otherwise
+    close = pd.Series({"X": 0.6839, "Y": 0.6831, "Z": 0.66})
+    assert rank_groups(close, True, decimals=2) == (["X", "Y"], ["Z"])
+    assert rank_groups(close, True) == (["X"], ["Z"])

@@ -22,12 +22,12 @@ note = ui.chart_note(result)
 # Metrics table
 # ---------------------------------------------------------------------------
 st.subheader("Tabella delle metriche")
-var_label = f"VaR/CVaR storici al 95% su rendimenti {result.frequency}i"
+var_label = f"VaR/CVaR storici al 95% su rendimenti {result.frequency_plural}"
 table = ui.comparison_table(result.metrics, METRIC_SPECS, result.labels, styles, result.all_columns)
 ui.show_table(table)
 ui.table_legend()
 st.caption(
-    f"Volatilità = deviazione standard dei rendimenti {result.frequency}i × "
+    f"Volatilità = deviazione standard dei rendimenti {result.frequency_plural} × "
     f"√{result.periods_per_year}. Sharpe e Sortino con tasso privo di rischio "
     f"{fmt_pct(result.selection.risk_free)} (ipotesi). {var_label}, espressi come rendimento. "
     "Miglior/peggior mese e mesi positivi su mesi solari completi."

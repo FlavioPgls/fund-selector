@@ -22,13 +22,14 @@ from fpdf import FPDF, FontFace
 from fpdf.enums import TableBordersLayout, XPos, YPos
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
-from matplotlib.ticker import FuncFormatter
+from matplotlib.ticker import FuncFormatter, MaxNLocator
 
 from fundselector import config
 from fundselector.analysis import AnalysisResult
 from fundselector.benchmark import BENCHMARK_SPECS, relative_performance
 from fundselector.charts import SeriesStyle, build_styles
 from fundselector.formatting import (
+    display_decimals,
     fmt_date,
     fmt_datetime,
     fmt_eur,
@@ -37,7 +38,7 @@ from fundselector.formatting import (
     fmt_ter,
     format_metric,
 )
-from fundselector.metrics import METRIC_SPECS, best_and_worst, drawdown_series
+from fundselector.metrics import METRIC_SPECS, drawdown_series, rank_groups
 
 NAVY_RGB = (31, 58, 95)
 TEXT_RGB = (27, 36, 48)
@@ -112,16 +113,22 @@ def _date_axis(ax: object) -> None:
 def _render(fig: Figure) -> io.BytesIO:
     buffer = io.BytesIO()
     FigureCanvasAgg(fig)
-    fig.savefig(buffer, format="png", dpi=220, bbox_inches="tight")
+    fig.savefig(buffer, format="png", dpi=220)
     buffer.seek(0)
     return buffer
 
 
 def _new_figure(width_mm: float, height_mm: float) -> tuple[Figure, object]:
     with matplotlib.rc_context(_MPL_RC):
-        fig = Figure(figsize=(width_mm / 25.4, height_mm / 25.4))
+        fig = Figure(figsize=(width_mm / 25.4, height_mm / 25.4), layout="constrained")
         ax = fig.add_subplot(111)
     return fig, ax
+
+
+def _outside_legend(fig: Figure, ax: object, ncols: int) -> None:
+    """Place the legend above the plot area (never on top of the data)."""
+    handles, labels = ax.get_legend_handles_labels()  # type: ignore[attr-defined]
+    fig.legend(handles, labels, loc="outside upper center", ncols=ncols)
 
 
 def _plot_lines(ax: object, frame: pd.DataFrame, styles: dict[str, SeriesStyle]) -> None:
@@ -144,10 +151,9 @@ def chart_performance(
         fig, ax = _new_figure(w, h)
         rebased = result.prices / result.prices.iloc[0] * 100
         _plot_lines(ax, rebased, styles)
-        ax.set_title("Performance cumulata (base 100)")  # type: ignore[attr-defined]
         ax.yaxis.set_major_formatter(_num_axis(0))  # type: ignore[attr-defined]
         _date_axis(ax)
-        ax.legend(loc="upper left", ncols=3)  # type: ignore[attr-defined]
+        _outside_legend(fig, ax, len(rebased.columns))
         return _render(fig)
 
 
@@ -157,10 +163,9 @@ def chart_drawdown(
     with matplotlib.rc_context(_MPL_RC):
         fig, ax = _new_figure(w, h)
         _plot_lines(ax, drawdown_series(result.prices), styles)
-        ax.set_title("Drawdown dal massimo precedente")  # type: ignore[attr-defined]
         ax.yaxis.set_major_formatter(_pct_axis())  # type: ignore[attr-defined]
         _date_axis(ax)
-        ax.legend(loc="lower left", ncols=2)  # type: ignore[attr-defined]
+        _outside_legend(fig, ax, len(result.prices.columns))
         return _render(fig)
 
 
@@ -172,16 +177,23 @@ def chart_risk_return(
         for label in result.metrics.index:
             style = styles[label]
             x, y = result.metrics.loc[label, "volatility"], result.metrics.loc[label, "cagr"]
-            ax.scatter(
-                [x], [y], s=55, color=style.color, marker=_MARKERS.get(style.symbol, "o"), zorder=3
-            )  # type: ignore[attr-defined]
-            ax.annotate(label, (x, y), textcoords="offset points", xytext=(5, 4), fontsize=6.5)  # type: ignore[attr-defined]
-        ax.set_title("Rischio e rendimento")  # type: ignore[attr-defined]
+            ax.scatter(  # type: ignore[attr-defined]
+                [x],
+                [y],
+                s=45,
+                color=style.color,
+                marker=_MARKERS.get(style.symbol, "o"),
+                zorder=3,
+                label=label,
+            )
         ax.set_xlabel("Volatilità annualizzata")  # type: ignore[attr-defined]
         ax.set_ylabel("CAGR")  # type: ignore[attr-defined]
-        ax.xaxis.set_major_formatter(_pct_axis(1))  # type: ignore[attr-defined]
-        ax.yaxis.set_major_formatter(_pct_axis(1))  # type: ignore[attr-defined]
+        ax.xaxis.set_major_formatter(_pct_axis(2))  # type: ignore[attr-defined]
+        ax.yaxis.set_major_formatter(_pct_axis(2))  # type: ignore[attr-defined]
+        ax.xaxis.set_major_locator(MaxNLocator(4))  # type: ignore[attr-defined]
+        ax.yaxis.set_major_locator(MaxNLocator(5))  # type: ignore[attr-defined]
         ax.margins(0.25)  # type: ignore[attr-defined]
+        _outside_legend(fig, ax, min(3, len(result.metrics.index)))
         return _render(fig)
 
 
@@ -198,11 +210,10 @@ def chart_relative(
             }
         )
         _plot_lines(ax, frame, styles)
-        ax.axhline(100, color="#9AA4B2", linewidth=0.8)  # type: ignore[attr-defined]
-        ax.set_title(f"Performance relativa rispetto a {result.benchmark} (base 100)")  # type: ignore[attr-defined]
+        ax.axhline(100, color="#9AA4B2", linewidth=0.8, label=f"{result.benchmark} (= 100)")  # type: ignore[attr-defined]
         ax.yaxis.set_major_formatter(_num_axis(1))  # type: ignore[attr-defined]
         _date_axis(ax)
-        ax.legend(loc="upper left", ncols=3)  # type: ignore[attr-defined]
+        _outside_legend(fig, ax, len(frame.columns) + 1)
         return _render(fig)
 
 
@@ -230,10 +241,11 @@ def chart_costs(
                 linewidth=1.1,
                 label=style.name,
             )  # type: ignore[attr-defined]
-        ax.set_title("Montante al netto dei costi (simulazione)")  # type: ignore[attr-defined]
         ax.set_xlabel("Anni")  # type: ignore[attr-defined]
+        ax.xaxis.set_major_locator(MaxNLocator(nbins=10, integer=True))  # type: ignore[attr-defined]
+        ax.xaxis.set_major_formatter(_num_axis(0))  # type: ignore[attr-defined]
         ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: fmt_eur(v, 0)))  # type: ignore[attr-defined]
-        ax.legend(loc="upper left", ncols=2)  # type: ignore[attr-defined]
+        _outside_legend(fig, ax, len(paths) + 1)
         return _render(fig)
 
 
@@ -303,6 +315,15 @@ class _SheetPDF(FPDF):
         self.set_x(x + 4)
         self.multi_cell(0, size * 0.52, text, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
 
+    def chart(self, image: io.BytesIO, title: str, x: float, y: float, w: float, h: float) -> None:
+        """Draw a chart title in the document font, then the chart image below it."""
+        self.set_xy(x, y)
+        self.set_font("DejaVu", "B", 8.5)
+        self.set_text_color(*NAVY_RGB)
+        self.cell(w, 4.5, title)
+        self.set_text_color(*TEXT_RGB)
+        self.image(image, x=x, y=y + 5, w=w, h=h)
+
     def banner(self, text: str) -> None:
         self.set_fill_color(251, 237, 236)
         self.set_draw_color(*RED_RGB)
@@ -354,18 +375,18 @@ def _metric_rows(
     rows = [["Metrica", *columns]]
     bold: set[tuple[int, int]] = set()
     for r, spec in enumerate(specs, start=1):
-        best = worst = None
+        best: list[str] = []
+        worst: list[str] = []
         if spec.higher_is_better is not None:
-            best, worst = best_and_worst(
-                frame.loc[[c for c in rank if c in frame.index], spec.key], spec.higher_is_better
-            )
+            ranked = frame.loc[[c for c in rank if c in frame.index], spec.key]
+            best, worst = rank_groups(ranked, spec.higher_is_better, display_decimals(spec))
         line = [spec.label]
         for c, label in enumerate(columns, start=1):
             text = format_metric(frame.loc[label, spec.key], spec)
-            if label == best:
+            if label in best:
                 text += " ▲"
                 bold.add((r, c))
-            elif label == worst:
+            elif label in worst:
                 text += " ▼"
             line.append(text)
         rows.append(line)
@@ -405,7 +426,7 @@ def build_report(inputs: ReportInputs) -> bytes:
         ["Benchmark (proxy)", f"{bench_label} · {result.infos[result.benchmark].name}"],
         [
             "Periodo analizzato",
-            f"{result.period_text()} ({fmt_number(result.years, 1)} anni, dati {result.frequency}i)",
+            f"{result.period_text()} ({fmt_number(result.years, 1)} anni, dati {result.frequency_plural})",
         ],
         ["Tasso privo di rischio", f"{fmt_pct(result.selection.risk_free)} (ipotesi segnaposto)"],
         ["Dati aggiornati al", f"{data_date} · ultima quotazione {fmt_date(result.last_quote)}"],
@@ -432,9 +453,9 @@ def build_report(inputs: ReportInputs) -> bytes:
             )
         else:
             ref_rows.append([label + role, info.name, "n.d.", "n.d.", "n.d.", info.source_label])
-    pdf.grid(ref_rows, (24, 62, 26, 26, 22, 20), size=7)
+    pdf.grid(ref_rows, (24, 58, 24, 25, 21, 28), size=7)
     pdf.paragraph(
-        f"TER, ISIN e dati anagrafici sono indicativi ({config.TER_LABEL}). "
+        "TER, ISIN e dati anagrafici sono indicativi: da verificare sul KID dell'emittente. "
         "Gli strumenti indicati come «Dati forniti dall'utente» derivano da file CSV caricati "
         "dall'utente e non sono stati verificati.",
         size=7,
@@ -457,20 +478,61 @@ def build_report(inputs: ReportInputs) -> bytes:
         color=MUTED_RGB,
     )
 
+    pdf.section("Qualità e copertura dei dati")
+    coverage = ", ".join(f"{lab} dal {fmt_date(result.first_dates[lab])}" for lab in columns)
+    pdf.paragraph(
+        f"Storia disponibile: {coverage}; storia comune a tutti gli strumenti dal "
+        f"{fmt_date(result.common_start)}. Il periodo analizzato comprende "
+        f"{fmt_number(len(result.prices), 0)} date di quotazione comuni (dati {result.frequency_plural}).",
+        size=7.6,
+    )
+    if result.warnings:
+        for warning in result.warnings:
+            pdf.bullet(warning, size=7.4)
+    else:
+        pdf.paragraph(
+            "Nessuna anomalia rilevata nelle serie del periodo (valori mancanti, prezzi non "
+            "positivi, date duplicate, variazioni giornaliere superiori al 20%, interruzioni).",
+            size=7.4,
+            color=MUTED_RGB,
+        )
+
+    pdf.section("Come leggere la scheda")
+    for line in (
+        "Pagina 2 – performance e rischio: tutte le metriche di rendimento, volatilità, drawdown e "
+        "rischio di coda, con i grafici di performance cumulata, drawdown e rischio/rendimento.",
+        "Pagina 3 – benchmark e costi: fedeltà al benchmark proxy (tracking difference ed error, "
+        "beta, capture ratio) e simulazione prospettica dell'impatto dei costi.",
+        "Pagina 4 – conclusione: sintesi per criterio generata con regole deterministiche, note "
+        "dell'analista, metodologia, limiti e avvertenze.",
+        "Tutti i valori descrivono il passato nel periodo indicato e dipendono dalla scelta del "
+        "periodo e del benchmark: non sono previsioni né raccomandazioni.",
+    ):
+        pdf.bullet(line, size=7.8)
+
     # ---------------------------------------------------------------- page 2
     pdf.add_page()
     pdf.section("Performance e rischio")
     rows, bold = _metric_rows(result, METRIC_SPECS, result.metrics, result.labels, columns)
     pdf.grid(rows, widths, size=6.8, bold_cells=bold)
-    y = pdf.get_y()
-    pdf.image(chart_performance(result, styles, full_width, 62), x=15, y=y, w=full_width)
-    y += 64
-    pdf.image(chart_drawdown(result, styles, 108, 58), x=15, y=y, w=108)
-    pdf.image(chart_risk_return(result, styles, 70, 58), x=125, y=y, w=70)
-    pdf.set_y(y + 60)
+    y = pdf.get_y() + 2
+    pdf.chart(
+        chart_performance(result, styles, full_width, 60),
+        "Performance cumulata (base 100)",
+        15,
+        y,
+        full_width,
+        60,
+    )
+    y += 68
+    pdf.chart(
+        chart_drawdown(result, styles, 110, 56), "Drawdown dal massimo precedente", 15, y, 110, 56
+    )
+    pdf.chart(chart_risk_return(result, styles, 66, 56), "Rischio e rendimento", 129, y, 66, 56)
+    pdf.set_y(y + 63)
     pdf.paragraph(
         f"{_source_text(result)} · periodo {result.period_text()}. VaR/CVaR storici al 95% su "
-        f"rendimenti {result.frequency}i. Volatilità annualizzata con √{result.periods_per_year}.",
+        f"rendimenti {result.frequency_plural}. Volatilità annualizzata con √{result.periods_per_year}.",
         size=6.8,
         style="I",
         color=MUTED_RGB,
@@ -493,8 +555,15 @@ def build_report(inputs: ReportInputs) -> bytes:
             color=MUTED_RGB,
         )
         y = pdf.get_y() + 1
-        pdf.image(chart_relative(result, styles, full_width, 55), x=15, y=y, w=full_width)
-        pdf.set_y(y + 57)
+        pdf.chart(
+            chart_relative(result, styles, full_width, 54),
+            f"Performance relativa rispetto a {result.benchmark} (base 100)",
+            15,
+            y,
+            full_width,
+            54,
+        )
+        pdf.set_y(y + 61)
     else:
         pdf.paragraph(
             "Tutti gli strumenti coincidono con il benchmark: metriche relative non applicabili."
@@ -514,7 +583,9 @@ def build_report(inputs: ReportInputs) -> bytes:
                     fmt_eur(table.loc[label, "final_net"], 0),
                     fmt_eur(table.loc[label, "cost_impact"], 0),
                     fmt_pct(table.loc[label, "cost_impact_pct"], 1),
-                    fmt_pct(table.loc[label, "breakeven"], 2),
+                    "riferimento"
+                    if table.loc[label, "gap_vs_best"] >= -0.5
+                    else fmt_pct(table.loc[label, "breakeven"], 2),
                 ]
             )
         pdf.grid(cost_rows, (30, 22, 36, 32, 26, 34), size=7.2)
@@ -528,11 +599,18 @@ def build_report(inputs: ReportInputs) -> bytes:
             color=MUTED_RGB,
         )
         y = pdf.get_y() + 1
-        if y + 58 > 281:
+        if y + 61 > 281:
             pdf.add_page()
             y = pdf.get_y()
-        pdf.image(chart_costs(inputs.cost_paths, styles, full_width, 56), x=15, y=y, w=full_width)
-        pdf.set_y(y + 58)
+        pdf.chart(
+            chart_costs(inputs.cost_paths, styles, full_width, 54),
+            "Montante al netto dei costi (simulazione)",
+            15,
+            y,
+            full_width,
+            54,
+        )
+        pdf.set_y(y + 61)
     else:
         pdf.paragraph("Simulazione dei costi non disponibile.")
 
@@ -572,7 +650,7 @@ def build_report(inputs: ReportInputs) -> bytes:
 def _source_text(result: AnalysisResult) -> str:
     if result.uses_synthetic:
         return config.SYNTHETIC_LABEL
-    text = config.DATA_SOURCE_NOTE
+    text = config.DATA_SOURCE
     if result.uses_user_data:
         text += f"; {config.USER_DATA_LABEL.lower()} (CSV)"
     return text

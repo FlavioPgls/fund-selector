@@ -75,7 +75,7 @@ def build_workbook(
         ("Periodo", result.period_text()),
         ("Benchmark (proxy)", result.benchmark),
         ("Tasso privo di rischio (ipotesi)", result.selection.risk_free),
-        ("Fonte", config.SYNTHETIC_LABEL if result.uses_synthetic else config.DATA_SOURCE_NOTE),
+        ("Fonte", config.SYNTHETIC_LABEL if result.uses_synthetic else config.DATA_SOURCE),
         ("Avvertenza", config.DISCLAIMER),
     ]
     for row in rows:

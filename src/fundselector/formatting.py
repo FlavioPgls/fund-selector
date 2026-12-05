@@ -135,3 +135,12 @@ def format_metric(value: Any, spec: MetricSpec) -> str:
     if spec.kind == "days":
         return fmt_days(int(value))
     return str(value)
+
+
+def display_decimals(spec: MetricSpec) -> int | None:
+    """Decimals (in value units) at which a metric is displayed: used to detect visual ties."""
+    if spec.kind == "pct":
+        return METRIC_DECIMALS.get(spec.key, 1) + 2
+    if spec.kind == "ratio":
+        return 2
+    return None

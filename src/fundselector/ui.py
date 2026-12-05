@@ -302,22 +302,24 @@ def comparison_table(
 
     Best/worst markers are computed only among ``rank_labels`` and only for ranked metrics.
     """
-    from fundselector.metrics import best_and_worst
+    from fundselector.formatting import display_decimals
+    from fundselector.metrics import rank_groups
 
     cols = columns or list(table.index)
     out: dict[str, list[str]] = {styles[c].name: [] for c in cols}
     index: list[str] = []
     for spec in specs:
         index.append(spec.label)
-        best = worst = None
+        best: list[str] = []
+        worst: list[str] = []
         if spec.higher_is_better is not None:
             ranked = table.loc[[c for c in rank_labels if c in table.index], spec.key]
-            best, worst = best_and_worst(ranked, spec.higher_is_better)
+            best, worst = rank_groups(ranked, spec.higher_is_better, display_decimals(spec))
         for c in cols:
             text = format_value(table.loc[c, spec.key], spec)
-            if c == best:
+            if c in best:
                 text += BEST_MARK
-            elif c == worst:
+            elif c in worst:
                 text += WORST_MARK
             out[styles[c].name].append(text)
     return pd.DataFrame(out, index=pd.Index(index, name="Metrica"))

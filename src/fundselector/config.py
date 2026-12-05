@@ -461,7 +461,8 @@ BENCHMARK_PROXY_NOTE = (
     "il proxy include quindi i costi e gli errori di replica dello strumento di riferimento."
 )
 
-DATA_SOURCE_NOTE = "Fonte: Yahoo Finance (prezzi rettificati per i dividendi)"
+DATA_SOURCE = "Yahoo Finance (prezzi rettificati per i dividendi)"
+DATA_SOURCE_NOTE = f"Fonte: {DATA_SOURCE}"
 
 AUTHOR = "Flavio Francesco Pugliese"
 AUTHOR_LINKEDIN = "https://www.linkedin.com/in/flaviopugliese"

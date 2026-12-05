@@ -555,6 +555,13 @@ def frequency_label(periods_per_year: int) -> str:
     )
 
 
+def frequency_plural(periods_per_year: int) -> str:
+    """Italian plural adjective for the observation frequency (``rendimenti giornalieri``)."""
+    return {252: "giornalieri", 52: "settimanali", 12: "mensili", 4: "trimestrali"}.get(
+        periods_per_year, "per periodo"
+    )
+
+
 def period_returns(prices: pd.DataFrame | pd.Series) -> pd.DataFrame | pd.Series:
     """Simple returns between consecutive observations (daily for daily data)."""
     return prices.pct_change().iloc[1:]
