@@ -7,7 +7,7 @@ import streamlit as st
 
 import bootstrap  # noqa: F401
 from fundselector import config, ui
-from fundselector.formatting import fmt_date, fmt_ter
+from fundselector.formatting import fmt_date, fmt_number, fmt_ter
 
 ui.page_header(
     "Metodologia e limiti",
@@ -34,6 +34,13 @@ st.markdown(
   *{config.USER_DATA_LABEL}* e non sono verificati dall'applicazione.
 - **Anagrafica** (ISIN, TER, indice, politica dei proventi, replica): verificata sulle schede
   justETF il 05/12/2026; resta **indicativa** e va controllata sul KID/prospetto dell'emittente.
+- **Ticker aggiunti dall'utente**: nome, emittente e TER sono quelli pubblicati da Yahoo Finance
+  (non verificati) e il TER è solo il valore iniziale del simulatore dei costi. Gli ETF quotati su
+  una borsa statunitense (Nasdaq, NYSE, NYSE Arca, Cboe) sono segnalati: sono di norma domiciliati
+  negli USA e privi del KID PRIIPs, quindi in genere non acquistabili dagli investitori al
+  dettaglio nell'Unione europea.
+- **Periodo**: se il periodo scelto (ad esempio 5 anni) è più lungo della storia comune, l'analisi
+  parte dalla prima data comune e l'app indica quale strumento limita il periodo.
 - **Limiti delle fonti gratuite**: possibili errori, ritardi, buchi nelle serie, prezzi di chiusura
   non sincronizzati tra strumenti. L'app valida ogni serie (valori mancanti, prezzi non positivi,
   date duplicate o non ordinate, variazioni giornaliere superiori al 20%, interruzioni oltre 7
@@ -177,6 +184,16 @@ permette di usare rendimenti settimanali o mensili.
   per regressione** sul logaritmo del rapporto di prezzo, che usa tutte le osservazioni ed è meno
   sensibile ai prezzi del primo e dell'ultimo giorno; mostra la performance relativa come media
   mobile di circa un mese.
+
+**Coerenza tra strumenti e benchmark.** Le metriche relative hanno senso solo se lo strumento e il
+benchmark seguono lo stesso mercato. L'app calcola l'R² dei rendimenti mensili (il quadrato della
+correlazione, poco sensibile agli orari di chiusura) e, quando è inferiore a
+{fmt_number(config.LOW_FIT_R2, 1)}, segnala lo strumento: il benchmark spiega meno di metà della sua
+variabilità, quindi tracking difference, tracking error, beta, alpha e capture ratio confrontano
+mercati diversi. Lo strumento è escluso dai segni ▲/▼ delle metriche relative e dal criterio
+«Fedeltà al benchmark» della conclusione. Per riferimento, nella verifica del 06/12/2026 (ultimi 5
+anni e massimo comune) gli strumenti dell'universo verificato avevano un R² mensile di almeno 0,88
+rispetto al benchmark della propria categoria.
 """
 )
 

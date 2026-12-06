@@ -10,16 +10,23 @@ import streamlit as st
 
 import bootstrap  # noqa: F401
 from fundselector import config, ui
-from fundselector.analysis import CSV_SERIES_TYPES, KIND_CSV, SERIES_FUND, InstrumentRef
+from fundselector.analysis import (
+    CSV_SERIES_TYPES,
+    KIND_CSV,
+    SERIES_FUND,
+    InstrumentRef,
+    us_listing_message,
+)
 from fundselector.data import (
     DataError,
+    cached_meta,
     clean_series,
     csv_declares_synthetic,
     get_series,
     history_years,
     parse_nav_csv,
 )
-from fundselector.formatting import fmt_date, fmt_pct, fmt_ter
+from fundselector.formatting import fmt_date, fmt_number, fmt_pct, fmt_ter, join_labels
 from fundselector.persistence import config_from_json, config_to_json
 
 logger = logging.getLogger(__name__)
@@ -31,6 +38,8 @@ ui.page_header(
 ui.init_state()
 ui.synthetic_banner()
 state = st.session_state
+# Messages of the ticker form, kept across the rerun that refreshes the instrument list.
+FLASH_KEY = "flash_add_ticker"
 
 
 def seed(widget_key: str, persisted_key: str) -> None:
@@ -151,10 +160,19 @@ if len(labels) < config.MIN_INSTRUMENTS:
     )
 
 
+def universe_entry(label: str) -> config.Instrument | None:
+    return next((i for i in config.UNIVERSE if i.short == label), None)
+
+
+def is_custom_ticker(label: str) -> bool:
+    ref = state["p_custom"].get(label)
+    return universe_entry(label) is None and ref is not None and ref.kind != KIND_CSV
+
+
 def reference_rows(selected: list[str]) -> pd.DataFrame:
     rows = []
     for label in selected:
-        inst = next((i for i in config.UNIVERSE if i.short == label), None)
+        inst = universe_entry(label)
         if inst is not None:
             rows.append(
                 {
@@ -170,30 +188,57 @@ def reference_rows(selected: list[str]) -> pd.DataFrame:
                 }
             )
         else:
-            ref = state["p_custom"].get(label)
-            is_csv = ref is not None and ref.kind == KIND_CSV
+            ticker = is_custom_ticker(label)
+            meta = cached_meta(state["p_custom"][label].ticker) if ticker else None
             rows.append(
                 {
                     "Strumento": label,
                     "Nome": state["p_custom_names"].get(label, label),
-                    "Emittente": "n.d.",
+                    "Emittente": (meta.issuer if meta and meta.issuer else "n.d."),
                     "ISIN": "n.d. (da verificare)",
-                    "TER": "n.d. (inseriscilo nella pagina Costi)",
+                    "TER": (
+                        f"{fmt_pct(meta.ter, 2)} (Yahoo)"
+                        if meta and meta.ter is not None
+                        else "n.d. (inseriscilo nella pagina Costi)"
+                    ),
                     "Proventi": "n.d.",
                     "Replica": "n.d.",
                     "Indice": "n.d.",
-                    "Veicolo": config.USER_DATA_LABEL if is_csv else "Ticker Yahoo Finance",
+                    "Veicolo": "Ticker Yahoo Finance" if ticker else config.USER_DATA_LABEL,
                 }
             )
     return pd.DataFrame(rows)
 
 
+def reference_caption(selected: list[str]) -> str:
+    """Provenance of the reference data actually shown in the table."""
+    listed = [inst for inst in map(universe_entry, selected) if inst is not None]
+    tickers = [label for label in selected if is_custom_ticker(label)]
+    files = [label for label in selected if universe_entry(label) is None and label not in tickers]
+    parts = []
+    if listed:
+        parts.append(
+            "Anagrafica degli strumenti in elenco verificata sulle schede justETF il 05/12/2026."
+        )
+    if tickers:
+        parts.append(
+            f"Per {join_labels(tickers)} nome, emittente e TER provengono da Yahoo Finance e non "
+            "sono verificati; ISIN, replica e indice non sono disponibili."
+        )
+    if files:
+        parts.append(
+            f"Per {join_labels(files)} (file CSV) l'anagrafica non è disponibile: il TER va "
+            "inserito nella pagina Costi."
+        )
+    parts.append("TER e dati anagrafici sono indicativi, da verificare sul KID dell'emittente.")
+    if any(inst.vehicle.startswith("ETC") for inst in listed):
+        parts.append("Gli ETC sull'oro non sono fondi UCITS.")
+    return " ".join(parts)
+
+
 if labels:
     st.dataframe(reference_rows(labels), hide_index=True, height="content")
-    st.caption(
-        "Anagrafica verificata sulle schede justETF il 05/12/2026. TER, ISIN e indice sono "
-        f"indicativi: {config.TER_LABEL}. Gli ETC sull'oro non sono fondi UCITS."
-    )
+    st.caption(reference_caption(labels))
 
 # ---------------------------------------------------------------------------
 # 2. Instruments not in the list
@@ -209,6 +254,8 @@ with tab_ticker:
             help="Per Borsa Italiana usa il suffisso .MI. Il simbolo viene verificato scaricandone la storia.",
         )
         submitted = st.form_submit_button("Verifica e aggiungi", icon=":material/add:")
+    for level, text, icon in state.pop(FLASH_KEY, []):
+        getattr(st, level)(text, icon=icon)
     if submitted:
         ref = InstrumentRef.yahoo(symbol)
         known = config.get_instrument(ref.ticker)
@@ -235,30 +282,62 @@ with tab_ticker:
                 state["p_custom"][ref.label] = ref
                 state["p_custom_names"][ref.label] = meta.name
                 add_to_selection(ref.label)
-                st.success(
-                    f"Aggiunto {ref.label} · {meta.name} · valuta {meta.currency or 'n.d.'} · "
-                    f"storia dal {fmt_date(cleaned.index[0])} ({history_years(cleaned):.1f} anni)."
-                )
+                years = history_years(cleaned)
+                flash: list[tuple[str, str, str | None]] = [
+                    (
+                        "success",
+                        f"Aggiunto {ref.label} · {meta.name} · valuta {meta.currency or 'n.d.'} · "
+                        f"storia dal {fmt_date(cleaned.index[0])} "
+                        f"({fmt_number(years, 1)} anni).",
+                        ":material/check_circle:",
+                    )
+                ]
+                profile = [f"emittente {meta.issuer}"] if meta.issuer else []
+                if meta.ter is not None:
+                    profile.append(f"TER {fmt_pct(meta.ter, 2)}")
+                if profile:
+                    flash.append(
+                        (
+                            "info",
+                            f"Dati di Yahoo Finance, non verificati: {', '.join(profile)}. "
+                            "Controllali sul KID; il TER è il valore iniziale nella pagina Costi.",
+                            ":material/info:",
+                        )
+                    )
                 code = config.normalise_currency(meta.currency)
                 if code and code != "EUR":
                     if code in config.FX_TICKERS:
-                        st.info(
-                            f"Lo strumento è quotato in {meta.currency}: nell'analisi la serie è "
-                            f"convertita in euro con il cambio {config.FX_TICKERS[code]}.",
-                            icon=":material/currency_exchange:",
+                        flash.append(
+                            (
+                                "info",
+                                f"Lo strumento è quotato in {meta.currency}: nell'analisi la serie "
+                                f"è convertita in euro con il cambio {config.FX_TICKERS[code]}.",
+                                ":material/currency_exchange:",
+                            )
                         )
                     else:
-                        st.warning(
-                            f"Lo strumento è quotato in {meta.currency}, valuta non convertibile "
-                            "dall'app: il confronto con strumenti in euro include l'effetto del "
-                            "cambio."
+                        flash.append(
+                            (
+                                "warning",
+                                f"Lo strumento è quotato in {meta.currency}, valuta non "
+                                "convertibile dall'app: il confronto con strumenti in euro include "
+                                "l'effetto del cambio.",
+                                None,
+                            )
                         )
-                if history_years(cleaned) < config.MIN_HISTORY_YEARS:
-                    st.warning(
-                        "La storia disponibile è inferiore a 3 anni: il periodo comune sarà breve."
+                if meta.us_listed_fund:
+                    flash.append(("warning", us_listing_message([ref.label]), ":material/flag:"))
+                if years < config.MIN_HISTORY_YEARS:
+                    flash.append(
+                        (
+                            "warning",
+                            "La storia disponibile è inferiore a 3 anni: il periodo comune sarà "
+                            "breve.",
+                            None,
+                        )
                     )
-                for message in report.messages():
-                    st.warning(message)
+                flash += [("warning", message, None) for message in report.messages()]
+                state[FLASH_KEY] = flash
                 st.rerun()
 
 with tab_csv:

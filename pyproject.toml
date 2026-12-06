@@ -1,6 +1,6 @@
 [project]
 name = "fundselector"
-version = "1.1.0"
+version = "1.2.0"
 description = "Fund Selector: confronto sistematico di fondi ed ETF della stessa categoria."
 requires-python = ">=3.11"
 license = { text = "MIT" }

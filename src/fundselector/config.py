@@ -503,6 +503,43 @@ def is_curated(ticker: str) -> bool:
     return ticker in _BY_TICKER or ticker in _INDEX_BY_TICKER or ticker in FX_TICKERS.values()
 
 
+# Yahoo Finance ``exchangeName`` codes of the US exchanges (Nasdaq tiers, NYSE, NYSE Arca,
+# NYSE American, Cboe BZX, OTC), as returned in the history metadata (verified 06/12/2026).
+US_EXCHANGES: frozenset[str] = frozenset(
+    {"NMS", "NGM", "NCM", "NAS", "NYQ", "NYS", "PCX", "ASE", "BTS", "PNK"}
+)
+FUND_QUOTE_TYPES: frozenset[str] = frozenset({"ETF", "MUTUALFUND"})
+
+
+def is_us_listed(ticker: str, exchange: str = "", currency: str = "") -> bool:
+    """True when a Yahoo symbol is listed on a US exchange.
+
+    Uses the exchange code when known; otherwise a symbol without exchange suffix (no
+    ``.``), that is not an index (``^``), an exchange rate or future (``=``) or a crypto
+    pair (``-``), and is quoted in USD is taken to be US-listed.
+    """
+    if exchange:
+        return exchange.strip().upper() in US_EXCHANGES
+    symbol = ticker.strip().upper()
+    return (
+        bool(symbol)
+        and not any(c in symbol for c in ".^=-")
+        and normalise_currency(currency) == "USD"
+    )
+
+
+US_LISTING_NOTE = (
+    "Gli ETF quotati negli USA sono di norma domiciliati negli USA e privi del KID PRIIPs: in "
+    "genere non sono acquistabili dagli investitori al dettaglio nell'Unione europea. Per un "
+    "confronto tra strumenti acquistabili in Italia si possono usare le quotazioni europee di "
+    "ETF UCITS (suffissi .MI, .DE, .AS)."
+)
+
+# Below this R² of monthly returns the benchmark explains less than half of an instrument's
+# variability: relative metrics then compare two different markets (DECISIONS D-31).
+LOW_FIT_R2 = 0.5
+
+
 EXAMPLE_CATEGORY = CAT_WORLD_ALL
 EXAMPLE_PERIOD = "5 anni"
 

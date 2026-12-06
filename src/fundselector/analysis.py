@@ -14,6 +14,7 @@ import pandas as pd
 
 from fundselector import config
 from fundselector.benchmark import (
+    MIN_MONTHS_FOR_REGRESSION,
     asynchronous_labels,
     benchmark_table,
     relative_performance,
@@ -34,7 +35,7 @@ from fundselector.data import (
     period_returns,
     resolve_period,
 )
-from fundselector.formatting import fmt_date
+from fundselector.formatting import fmt_date, fmt_number, fmt_years, join_labels
 from fundselector.metrics import (
     calendar_year_returns,
     metrics_table,
@@ -47,6 +48,9 @@ KIND_CURATED = "curated"
 KIND_YAHOO = "yahoo"
 KIND_CSV = "csv"
 KIND_INDEX = "index"
+
+# A preset period shorter than requested by more than this is reported to the user.
+SHORTFALL_TOLERANCE_DAYS = 31
 
 # What a user CSV contains: a fund's NAV or one of the official index variants.
 SERIES_FUND = "Fondo o ETF (valore quota)"
@@ -142,6 +146,10 @@ class InstrumentInfo:
     converted_from: str | None = None  # original currency when converted into euro
     provider: str = ""
     distribution_yield: float | None = None  # trailing 12 months, from the data source
+    # Unverified profile read from Yahoo Finance for tickers added by the user
+    issuer: str = ""
+    yahoo_ter: float | None = None
+    us_listed: bool = False  # fund listed on a US exchange (generally no PRIIPs KID)
 
     @property
     def is_user_data(self) -> bool:
@@ -150,6 +158,11 @@ class InstrumentInfo:
     @property
     def is_index(self) -> bool:
         return self.index_type is not None
+
+    @property
+    def is_custom_ticker(self) -> bool:
+        """A Yahoo Finance symbol added by the user (no verified reference data)."""
+        return self.instrument is None and not self.is_index and self.ticker != "CSV"
 
     @property
     def kind_label(self) -> str:
@@ -176,7 +189,12 @@ class InstrumentInfo:
 
     @property
     def ter(self) -> float | None:
-        return self.instrument.ter if self.instrument else None
+        """Indicative TER: verified reference data, or Yahoo's figure for custom tickers."""
+        return self.instrument.ter if self.instrument else self.yahoo_ter
+
+    @property
+    def ter_from_yahoo(self) -> bool:
+        return self.instrument is None and self.yahoo_ter is not None
 
 
 @dataclass
@@ -207,6 +225,8 @@ class AnalysisResult:
     last_quote: pd.Timestamp
     asynchronous: list[str] = field(default_factory=list)
     robustness: Robustness | None = None  # checks on the whole common history
+    # Instruments weakly related to the benchmark: label -> R² of monthly returns
+    low_fit: dict[str, float] = field(default_factory=dict)
 
     @property
     def years(self) -> float:
@@ -253,6 +273,23 @@ class AnalysisResult:
             )
         return text
 
+    @property
+    def bench_rank_labels(self) -> list[str]:
+        """Instruments ranked on the relative metrics (benchmark and weak fits excluded)."""
+        return [lab for lab in self.labels if lab != self.benchmark and lab not in self.low_fit]
+
+    @property
+    def low_fit_note(self) -> str:
+        """Short PDF note on instruments weakly related to the benchmark ('' when none)."""
+        if not self.low_fit:
+            return ""
+        weak = list(self.low_fit)
+        return (
+            f"R² mensile sotto {fmt_number(config.LOW_FIT_R2, 1)} per {join_labels(weak)}: "
+            "le metriche relative confrontano mercati diversi e non misurano la fedeltà al "
+            "benchmark."
+        )
+
     def relative_frame(self) -> tuple[pd.DataFrame, bool]:
         """Relative performance (base 100) of each instrument versus the benchmark.
 
@@ -298,8 +335,59 @@ class AnalysisResult:
         return f"{fmt_date(self.start)} – {fmt_date(self.end)}"
 
 
-def _join_labels(labels: list[str]) -> str:
-    return labels[0] if len(labels) == 1 else ", ".join(labels[:-1]) + " e " + labels[-1]
+def _plural(labels: list[str], singular: str, plural: str) -> str:
+    return singular if len(labels) == 1 else plural
+
+
+def us_listing_message(labels: list[str]) -> str:
+    """Note for funds listed on a US exchange (generally without a PRIIPs KID)."""
+    return (
+        f"{join_labels(labels)} {_plural(labels, 'è quotato', 'sono quotati')} su una borsa "
+        f"statunitense. {config.US_LISTING_NOTE}"
+    )
+
+
+def low_fit_message(low_fit: dict[str, float], benchmark: str) -> str:
+    """Warning for instruments whose monthly returns are weakly related to the benchmark."""
+    weak = list(low_fit)
+    values = ", ".join(f"{label} {fmt_number(r2, 2)}" for label, r2 in low_fit.items())
+    return (
+        f"{join_labels(weak)} {_plural(weak, 'ha', 'hanno')} un legame debole con il benchmark "
+        f"{benchmark}: l'R² dei rendimenti mensili è inferiore a "
+        f"{fmt_number(config.LOW_FIT_R2, 1)} ({values}). Tracking difference, tracking error, "
+        "beta, alpha e capture ratio confrontano quindi mercati diversi e non misurano la "
+        "fedeltà a un indice comune: verifica che categoria e benchmark siano coerenti con gli "
+        "strumenti."
+    )
+
+
+def weak_benchmark_fit(
+    monthly: pd.DataFrame, benchmark: str, labels: list[str], threshold: float = config.LOW_FIT_R2
+) -> dict[str, float]:
+    """Instruments whose monthly returns have R² below ``threshold`` against the benchmark.
+
+    R² of a one-factor regression equals the squared correlation; monthly returns are used
+    because they are not distorted by different closing times. Needs at least six months.
+    """
+    out: dict[str, float] = {}
+    for label in labels:
+        if label == benchmark:
+            continue
+        pair = monthly[[label, benchmark]].dropna()
+        if len(pair) < MIN_MONTHS_FOR_REGRESSION:
+            continue
+        corr = pair[label].corr(pair[benchmark])
+        r2 = float(corr**2) if pd.notna(corr) else 0.0
+        if r2 < threshold:
+            out[label] = r2
+    return out
+
+
+def limiting_labels(series: dict[str, pd.Series], columns: list[str]) -> list[str]:
+    """Series whose history starts last, i.e. the ones that set the common start."""
+    starts = {c: series[c].index[0] for c in columns}
+    latest = max(starts.values())
+    return [c for c in columns if starts[c] == latest]
 
 
 def _to_euro(
@@ -370,6 +458,7 @@ def load_series(
             cleaned, report = clean_series(raw, ref.label, inst.reliable_from if inst else None)
             currency = meta.currency or (index.currency if index else "")
             cleaned, converted = _to_euro(ref.label, cleaned, currency, warnings)
+            custom = inst is None and index is None
             infos[ref.label] = InstrumentInfo(
                 ref.label,
                 ref.ticker,
@@ -381,11 +470,17 @@ def load_series(
                 converted_from=converted,
                 provider=index.provider if index else "",
                 distribution_yield=meta.distribution_yield,
+                issuer=meta.issuer if custom else "",
+                yahoo_ter=meta.ter if custom else None,
+                us_listed=custom and meta.us_listed_fund,
             )
         if len(cleaned) < 3:
             raise DataError(f"«{ref.label}» non ha abbastanza dati validi per l'analisi.")
         series[ref.label] = cleaned
         warnings.extend(report.messages())
+    us_listed = [r.label for r in selection.instruments if infos[r.label].us_listed]
+    if us_listed:
+        warnings.append(us_listing_message(us_listed))
     return series, infos, warnings
 
 
@@ -430,6 +525,7 @@ def run_analysis(
 ) -> AnalysisResult:
     """Align, slice and compute every metric for an already loaded selection."""
     warnings = list(load_warnings or [])
+    priority: list[str] = []  # shown first (the PDF lists only the first few notes)
     labels = [r.label for r in selection.instruments]
     bench = selection.benchmark.label
     columns = labels + ([bench] if bench not in labels else [])
@@ -451,12 +547,25 @@ def run_analysis(
     start, end = resolve_period(
         common_start, common_end, selection.period, selection.custom_start, selection.custom_end
     )
+    limiting = limiting_labels(series, columns)
+    since = (
+        f"data di inizio {_plural(limiting, 'della serie', 'delle serie')} di "
+        f"{join_labels(limiting)}"
+    )
     if selection.period == "Personalizzato" and selection.custom_start:
         requested = pd.Timestamp(selection.custom_start)
         if requested < common_start:
-            warnings.append(
+            priority.append(
                 f"La data di inizio richiesta precede il periodo comune: l'analisi parte dal "
-                f"{fmt_date(common_start)}."
+                f"{fmt_date(common_start)}, {since}."
+            )
+    elif selection.period not in ("Personalizzato", "Massimo comune"):
+        requested = common_end - pd.DateOffset(years=int(selection.period.split()[0]))
+        if common_start - requested > pd.Timedelta(days=SHORTFALL_TOLERANCE_DAYS):
+            priority.append(
+                f"Il periodo richiesto ({selection.period}) è più lungo della storia comune "
+                f"degli strumenti: l'analisi copre {fmt_years(years_between(start, end))} dal "
+                f"{fmt_date(common_start)}, {since}."
             )
     prices = aligned.loc[start:end]
     if len(prices) < 3:
@@ -482,7 +591,7 @@ def run_analysis(
     asynchronous = asynchronous_labels(returns, bench, labels)
     if asynchronous:
         warnings.append(
-            f"{_join_labels(asynchronous)} e il benchmark {bench} chiudono in orari diversi "
+            f"{join_labels(asynchronous)} e il benchmark {bench} chiudono in orari diversi "
             "(rilevato dalla correlazione dei rendimenti con il giorno precedente): tracking "
             "error e information ratio non sono stimabili in modo affidabile; beta, alpha e R² "
             "sono calcolati su rendimenti mensili."
@@ -497,6 +606,9 @@ def run_analysis(
         instruments=labels,
         asynchronous=asynchronous,
     )
+    low_fit = weak_benchmark_fit(monthly, bench, labels)
+    if low_fit:
+        priority.insert(0, low_fit_message(low_fit, bench))
     calendar, partial = calendar_year_returns(prices)
     history = align_prices({c: series[c] for c in labels})
     robustness = (
@@ -531,11 +643,12 @@ def run_analysis(
         rolling_1y=rolling_returns(prices, 1, ppy),
         rolling_3y=rolling_returns(prices, 3, ppy),
         correlation=returns.corr(),
-        warnings=list(dict.fromkeys(warnings)),
+        warnings=list(dict.fromkeys(priority + warnings)),
         data_updated_at=status["updated_at"],
         last_quote=prices.index[-1],
         asynchronous=asynchronous,
         robustness=robustness,
+        low_fit=low_fit,
     )
 
 

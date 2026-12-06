@@ -104,6 +104,13 @@ def fmt_days(value: int | None) -> str:
     return "1 giorno" if int(value) == 1 else f"{fmt_number(int(value), 0)} giorni"
 
 
+def join_labels(labels: list[str]) -> str:
+    """Italian enumeration: ``A``, ``A e B``, ``A, B e C``."""
+    if len(labels) <= 1:
+        return "".join(labels)
+    return ", ".join(labels[:-1]) + " e " + labels[-1]
+
+
 def fmt_ter(value: float | None) -> str:
     """TER with two decimals and the mandatory 'indicativo' qualifier."""
     if is_missing(value):

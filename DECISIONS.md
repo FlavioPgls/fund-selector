@@ -183,3 +183,26 @@ Tutti gli altri candidati (SWDA, XDWD, VWCE, CSSPX, VUAA, SPXS, EIMI, VFEM, XMME
 - **Data:** 05/12/2026
 - **Scelta:** il testo del disclaimer resta quello richiesto dal brief, parola per parola, compresa la frase sul benchmark proxy. Quando l'utente sceglie l'indice ufficiale, l'app e la scheda PDF lo indicano esplicitamente e precisano che il disclaimer descrive la configurazione predefinita.
 - **Motivo:** il disclaimer è un testo obbligatorio e non va modificato; la precisazione evita che il lettore riceva informazioni contraddittorie.
+
+## Versione 1.2
+
+### D-31 — Coerenza tra strumenti e benchmark (R² mensile)
+- **Data:** 06/12/2026
+- **Scelta:** per ogni strumento l'app calcola l'R² dei rendimenti mensili rispetto al benchmark (il quadrato della correlazione, almeno sei mesi di dati). Sotto 0,5 lo segnala nelle note sui dati (per prime, quindi anche nella scheda PDF), nella pagina del benchmark e sotto la tabella delle metriche relative del PDF; lo esclude dai segni ▲/▼ delle metriche relative e dal criterio «Fedeltà al benchmark» della conclusione.
+- **Motivo:** con strumenti di mercati diversi (prova con SMH e IBIT nella categoria «Oro fisico», benchmark SGLD: R² mensile 0,00 e 0,01) tracking error, beta e capture ratio venivano mostrati e classificati come se misurassero la fedeltà a un indice comune. Gli strumenti dell'universo verificato hanno un R² mensile di almeno 0,88 rispetto al benchmark della categoria (06/12/2026), quindi la soglia non li tocca.
+- **Alternative scartate:** bloccare l'analisi (il confronto tra mercati diversi resta legittimo per rendimento e rischio); R² sui rendimenti giornalieri (falsato dagli orari di chiusura diversi, D-22).
+
+### D-32 — Periodo più lungo della storia comune
+- **Data:** 06/12/2026
+- **Scelta:** se un periodo predefinito (1, 3 o 5 anni) supera di oltre 31 giorni la storia comune, l'app lo segnala indicando la durata effettiva e lo strumento la cui serie inizia per ultima; la nota sulla data di inizio personalizzata indica lo stesso strumento.
+- **Motivo:** l'analisi «5 anni» con IBIT copriva 2,9 anni senza avviso.
+
+### D-33 — Ticker aggiunti dall'utente: profilo Yahoo e quotazione USA
+- **Data:** 06/12/2026
+- **Scelta:** per i ticker aggiunti a mano l'app legge da Yahoo Finance emittente (`fundFamily`) e TER (`netExpenseRatio`, in percentuale: scartato se fuori da 0–5%) e li mostra come «Yahoo Finance, non verificato»; il TER precompila il simulatore dei costi ed entra nel criterio dei costi con questa indicazione. Borsa e tipo di strumento (`exchangeName`, `instrumentType`) arrivano con i prezzi, senza richieste in più. Gli ETF quotati su una borsa statunitense sono segnalati: di norma sono domiciliati negli USA e privi del KID PRIIPs. La nota sotto l'anagrafica descrive solo le fonti effettivamente presenti (justETF, Yahoo Finance, CSV) e cita gli ETC solo se ne è selezionato uno.
+- **Motivo:** emittente e TER erano «n.d.» anche quando la fonte li pubblica, e la nota attribuiva a justETF dati non verificati. La lettura del profilo richiede una seconda richiesta a Yahoo, fatta solo per i ticker dell'utente; se fallisce restano i prezzi.
+
+### D-34 — Dati sintetici con un fattore comune per categoria
+- **Data:** 06/12/2026
+- **Scelta:** nei dati sintetici di test (sempre etichettati «DATI SINTETICI DI ESEMPIO») gli strumenti della stessa categoria condividono un fattore di mercato e differiscono per una componente propria di piccola volatilità.
+- **Motivo:** con serie indipendenti il controllo D-31 avrebbe segnalato come incoerenti anche strumenti della stessa categoria; i dati sintetici devono comportarsi come quelli reali nei tratti che l'app verifica.

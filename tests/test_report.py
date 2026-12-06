@@ -53,7 +53,7 @@ def test_five_instruments_with_taxes_fit_four_pages(synthetic_cache: Path) -> No
     notes = "Nota dell'analista su più righe. " * 6
     reader = _report(synthetic_cache, taxed=True, notes=notes)
     assert len(reader.pages) == 4
-    last = reader.pages[3].extract_text()
+    last = " ".join(reader.pages[3].extract_text().split())  # justified text: extra spaces
     assert "Robustezza rispetto al periodo" in last
     assert "Fund Selector è uno strumento dimostrativo" in last  # disclaimer on page 4
     third = reader.pages[2].extract_text()

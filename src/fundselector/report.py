@@ -484,16 +484,23 @@ def build_report(inputs: ReportInputs) -> bytes:
                 ]
             )
         else:
-            ref_rows.append([label + role, info.name, "n.d.", "n.d.", "n.d.", info.source_label])
+            ter = f"{fmt_pct(info.ter, 2)} (Yahoo)" if info.ter_from_yahoo else "n.d."
+            ref_rows.append(
+                [label + role, info.name, info.issuer or "n.d.", "n.d.", ter, info.source_label]
+            )
     pdf.grid(ref_rows, (24, 58, 24, 25, 21, 28), size=7)
-    pdf.paragraph(
-        "TER, ISIN e dati anagrafici sono indicativi: da verificare sul KID dell'emittente. "
-        "Gli strumenti indicati come «Dati forniti dall'utente» derivano da file CSV caricati "
-        "dall'utente e non sono stati verificati.",
-        size=7,
-        style="I",
-        color=MUTED_RGB,
-    )
+    ref_note = "TER, ISIN e dati anagrafici sono indicativi: da verificare sul KID dell'emittente."
+    if any(result.infos[lab].is_custom_ticker for lab in columns):
+        ref_note += (
+            " Per i ticker aggiunti dall'utente nome, emittente e TER provengono da Yahoo Finance "
+            "e non sono stati verificati."
+        )
+    if result.uses_user_data:
+        ref_note += (
+            " Gli strumenti indicati come «Dati forniti dall'utente» derivano da file CSV "
+            "caricati dall'utente e non sono stati verificati."
+        )
+    pdf.paragraph(ref_note, size=7, style="I", color=MUTED_RGB)
 
     pdf.section("Metriche principali")
     key_specs = tuple(
@@ -588,12 +595,13 @@ def build_report(inputs: ReportInputs) -> bytes:
     if others:
         bench_cols = result.labels
         specs = benchmark_specs(result.show_estimated_td)
-        rows, bold = _metric_rows(result, specs, result.bench, others, bench_cols)
+        rows, bold = _metric_rows(result, specs, result.bench, result.bench_rank_labels, bench_cols)
         b_widths = (52, *([128 / len(bench_cols)] * len(bench_cols)))
         pdf.grid(rows, b_widths, size=7, bold_cells=bold)
         pdf.paragraph(
             "Rendimenti giornalieri allineati; capture ratio su rendimenti mensili. n.d. = non "
-            "applicabile o non stimabile. " + result.bench_note_short,
+            "applicabile o non stimabile. "
+            + " ".join(filter(None, (result.bench_note_short, result.low_fit_note))),
             size=6.8,
             style="I",
             color=MUTED_RGB,

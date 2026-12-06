@@ -39,7 +39,9 @@ Esempi di output generati da `scripts/make_sample_report.py` sui dati reali in c
   (azionario Mondo sviluppati, Mondo con emergenti, USA, Emergenti; obbligazionario governativo e
   corporate euro; oro fisico).
 - Qualsiasi simbolo di Yahoo Finance aggiunto a mano, oppure un **fondo comune importato da CSV** di
-  valori quota (NAV) scaricati dal sito della SGR.
+  valori quota (NAV) scaricati dal sito della SGR. Per i simboli aggiunti a mano l'app legge da
+  Yahoo emittente e TER (indicati come non verificati) e segnala gli ETF quotati negli USA, di norma
+  privi del KID PRIIPs.
 - **Benchmark** a scelta: ETF di riferimento della categoria (proxy dichiarato), **indice ufficiale**
   total return convertito in euro (S&P 500 TR) oppure un indice importato da CSV con la sua valuta;
   periodo di 1, 3 o 5 anni, massimo comune o date personalizzate; tasso privo di rischio modificabile.
@@ -57,7 +59,9 @@ Esempi di output generati da `scripts/make_sample_report.py` sui dati reali in c
   information ratio, up/down capture; frequenza giornaliera, settimanale o mensile; regressione
   sui rendimenti mensili; comportamento nei mesi di rialzo e di ribasso. Con l'indice ufficiale,
   che chiude a New York, l'app rileva le **chiusure non sincrone**, stima la tracking difference per
-  regressione e non mostra metriche giornaliere dominate dallo sfasamento degli orari.
+  regressione e non mostra metriche giornaliere dominate dallo sfasamento degli orari. Se il
+  benchmark spiega meno di metà della variabilità di uno strumento (**R² mensile sotto 0,5**), l'app
+  lo segnala e non usa quello strumento per giudicare la fedeltà al benchmark.
 - **Impatto dei costi:** simulatore prospettico a parità di rendimento lordo (TER, commissioni di
   sottoscrizione/rimborso e di negoziazione, spread), valore finale, costo totale, break-even e un
   confronto «fondo attivo vs ETF».
@@ -243,7 +247,8 @@ limiti»** dell'app e in [DECISIONS.md](DECISIONS.md). Alcuni principi:
 ## Limiti e disclaimer
 
 - Analisi **storica**, non previsione: i risultati dipendono dal periodo scelto.
-- **Storia breve** per alcuni strumenti: il periodo comune è limitato dallo strumento più recente.
+- **Storia breve** per alcuni strumenti: il periodo comune è limitato dallo strumento più recente
+  (l'app indica quale, se il periodo scelto non è coperto per intero).
 - **Distorsione da sopravvivenza:** fondi chiusi o fusi non compaiono nei dati.
 - **Nessuna analisi qualitativa:** gestore, processo d'investimento, liquidità, replica fisica o
   sintetica, prestito titoli, rischio emittente e di controparte, criteri ESG.
@@ -267,12 +272,15 @@ limiti»** dell'app e in [DECISIONS.md](DECISIONS.md). Alcuni principi:
 ## Stack
 
 Python 3.12 · Streamlit · pandas · NumPy · SciPy · Plotly · yfinance · fpdf2 · matplotlib ·
-openpyxl · pypdf · pytest (182 test, copertura 95%) · ruff · GitHub Actions.
+openpyxl · pypdf · pytest (206 test, copertura 96%) · ruff · GitHub Actions.
 
 ## Roadmap
 
 Realizzati nella versione 1.1: indice ufficiale come benchmark, lettura assistita del KID,
-fiscalità italiana, robustezza su più finestre, aggiornamento automatico della cache.
+fiscalità italiana, robustezza su più finestre, aggiornamento automatico della cache. Nella
+versione 1.2: controllo di coerenza tra strumenti e benchmark, avviso sul periodo più lungo della
+storia disponibile, emittente e TER da Yahoo per i simboli aggiunti a mano, segnalazione degli ETF
+quotati negli USA.
 
 - Indici total return netti per le altre categorie (MSCI, Bloomberg), con una fonte dati che ne
   consenta l'uso.

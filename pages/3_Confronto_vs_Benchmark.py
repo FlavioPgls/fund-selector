@@ -7,6 +7,7 @@ import streamlit as st
 
 import bootstrap  # noqa: F401
 from fundselector import charts, ui
+from fundselector.analysis import low_fit_message
 from fundselector.benchmark import (
     benchmark_specs,
     benchmark_table,
@@ -37,6 +38,12 @@ if len(notes) > 1:
     with st.expander("Come interpretare il confronto con l'indice", icon=":material/help:"):
         for line in notes[1:]:
             st.markdown(f"- {line}")
+if result.low_fit:
+    st.warning(
+        low_fit_message(result.low_fit, bench)
+        + " Nelle tabelle questi strumenti sono esclusi dai segni ▲/▼.",
+        icon=":material/warning:",
+    )
 synchronous = [label for label in others if label not in result.asynchronous]
 if not others:
     st.warning(
@@ -81,7 +88,7 @@ table = benchmark_table(
 )
 st.subheader("Metriche relative")
 specs = benchmark_specs(result.show_estimated_td)
-display = ui.comparison_table(table, specs, others, styles, result.labels)
+display = ui.comparison_table(table, specs, result.bench_rank_labels, styles, result.labels)
 column_help = {}
 if bench in result.labels:
     column_help[styles[bench].name] = (

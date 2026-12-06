@@ -13,7 +13,7 @@ from fundselector.costs import (
     WHITELIST_RATE,
     breakeven_extra_return,
 )
-from fundselector.formatting import fmt_date, fmt_eur, fmt_pct
+from fundselector.formatting import fmt_date, fmt_eur, fmt_pct, join_labels
 from fundselector.kid import KidError
 from fundselector.metrics import rank_groups
 
@@ -189,10 +189,20 @@ state["p_cost_rows"] = {
     str(label): {k: (None if pd.isna(v) else float(v)) for k, v in row.items()}
     for label, row in edited.iterrows()
 }
+yahoo_ter = [label for label in result.labels if result.infos[label].ter_from_yahoo]
 st.caption(
     "Valori iniziali: TER indicativo dell'anagrafica; spread 10 pb e commissioni a zero sono "
     "ipotesi da adattare al proprio intermediario. Per i fondi comuni (CSV) spread e commissione "
     "di negoziazione sono azzerati."
+    + (
+        ""
+        if not yahoo_ter
+        else f" Il TER di {yahoo_ter[0]} è quello pubblicato da Yahoo Finance: non è verificato "
+        "e va controllato sul KID."
+        if len(yahoo_ter) == 1
+        else f" I TER di {join_labels(yahoo_ter)} sono quelli pubblicati da Yahoo Finance: non "
+        "sono verificati e vanno controllati sul KID."
+    )
 )
 if taxed:
     dated = [

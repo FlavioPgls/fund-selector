@@ -56,10 +56,22 @@ class SeriesMeta:
     # Trailing 12-month cash distributions / last close (None when not measurable)
     distribution_yield: float | None = None
     distributions_12m: int = 0
+    # Profile from Yahoo Finance, read only for tickers added by the user (unverified)
+    issuer: str = ""
+    ter: float | None = None  # decimal fraction (0.0035 = 0.35%)
+    exchange: str = ""  # Yahoo exchange code, e.g. MIL, GER, NGM
+    quote_type: str = ""  # Yahoo instrument type, e.g. ETF, EQUITY, CRYPTOCURRENCY
 
     @property
     def updated_date(self) -> date:
         return datetime.fromisoformat(self.updated_at).date()
+
+    @property
+    def us_listed_fund(self) -> bool:
+        """A fund (or unknown type) listed on a US exchange: generally no PRIIPs KID."""
+        return self.quote_type in ("", *config.FUND_QUOTE_TYPES) and config.is_us_listed(
+            self.ticker, self.exchange, self.currency
+        )
 
 
 @dataclass
@@ -235,9 +247,39 @@ def save_to_cache(
         "observations": len(series),
         "distribution_yield_12m": meta.distribution_yield,
         "distributions_12m": meta.distributions_12m,
+        "issuer": meta.issuer,
+        "ter": meta.ter,
+        "exchange": meta.exchange,
+        "quote_type": meta.quote_type,
     }
     _write_manifest(manifest, root)
     return path
+
+
+def _optional_float(value: Any) -> float | None:
+    return float(value) if value is not None else None
+
+
+def _meta_from_entry(ticker: str, entry: dict[str, Any]) -> SeriesMeta:
+    return SeriesMeta(
+        ticker=ticker,
+        name=str(entry.get("name", ticker)),
+        currency=str(entry.get("currency", "")),
+        source=str(entry.get("source", config.SOURCE_YAHOO)),
+        updated_at=str(entry.get("updated_at", "1970-01-01T00:00:00")),
+        distribution_yield=_optional_float(entry.get("distribution_yield_12m")),
+        distributions_12m=int(entry.get("distributions_12m") or 0),
+        issuer=str(entry.get("issuer") or ""),
+        ter=_optional_float(entry.get("ter")),
+        exchange=str(entry.get("exchange") or ""),
+        quote_type=str(entry.get("quote_type") or ""),
+    )
+
+
+def cached_meta(ticker: str, root: Path | None = None) -> SeriesMeta | None:
+    """Metadata of a cached series from the manifest (the prices are not read)."""
+    entry = read_manifest(root).get(ticker)
+    return _meta_from_entry(ticker, entry) if entry is not None else None
 
 
 def load_from_cache(ticker: str, root: Path | None = None) -> tuple[pd.Series, SeriesMeta] | None:
@@ -254,20 +296,7 @@ def load_from_cache(ticker: str, root: Path | None = None) -> tuple[pd.Series, S
         frame["adj_close"].to_numpy(dtype=float), index=pd.DatetimeIndex(frame["date"])
     )
     series.name = ticker
-    meta = SeriesMeta(
-        ticker=ticker,
-        name=str(entry.get("name", ticker)),
-        currency=str(entry.get("currency", "")),
-        source=str(entry.get("source", config.SOURCE_YAHOO)),
-        updated_at=str(entry.get("updated_at", "1970-01-01T00:00:00")),
-        distribution_yield=(
-            float(entry["distribution_yield_12m"])
-            if entry.get("distribution_yield_12m") is not None
-            else None
-        ),
-        distributions_12m=int(entry.get("distributions_12m") or 0),
-    )
-    return series, meta
+    return series, _meta_from_entry(ticker, entry)
 
 
 def cache_status(tickers: list[str] | None = None, root: Path | None = None) -> dict[str, Any]:
@@ -303,11 +332,29 @@ def trailing_distribution_yield(
     return float(paid.sum() / last_close), len(paid)
 
 
-def download_yahoo(ticker: str, timeout: int = 20) -> tuple[pd.Series, SeriesMeta]:
+def fund_profile(info: dict[str, Any]) -> tuple[str, float | None]:
+    """Issuer and TER from Yahoo's ``Ticker.info`` (unverified, used for custom tickers).
+
+    Yahoo reports ``netExpenseRatio`` in percent (0.35 = 0.35%); values outside 0–5% are
+    treated as unreliable and discarded.
+    """
+    issuer = str(info.get("fundFamily") or "").strip()
+    ter: float | None = None
+    raw = info.get("netExpenseRatio")
+    numeric = isinstance(raw, (int, float)) and not isinstance(raw, bool)
+    if numeric and np.isfinite(raw) and 0 < float(raw) <= 5:
+        ter = round(float(raw) / 100.0, 6)  # avoid 0.0034999… in tables and manifest
+    return issuer, ter
+
+
+def download_yahoo(
+    ticker: str, timeout: int = 20, profile: bool = False
+) -> tuple[pd.Series, SeriesMeta]:
     """Download the full adjusted-close history of a Yahoo Finance symbol.
 
-    Raises :class:`DataError` with an Italian message if the symbol does not exist,
-    returns no data, or the network is unavailable.
+    With ``profile`` the issuer and the TER are also read from Yahoo (one more request,
+    used only for tickers added by the user). Raises :class:`DataError` with an Italian
+    message if the symbol does not exist, returns no data, or the network is unavailable.
     """
     import yfinance as yf  # imported lazily: tests and cached runs never touch the network
 
@@ -351,6 +398,12 @@ def download_yahoo(ticker: str, timeout: int = 20) -> tuple[pd.Series, SeriesMet
         yield_12m, payments = trailing_distribution_yield(
             dividends, float(series.iloc[-1]), pd.Timestamp(series.index[-1])
         )
+    issuer, ter = "", None
+    if profile:
+        try:  # optional: a missing profile must not hide valid prices
+            issuer, ter = fund_profile(dict(handle.info or {}))
+        except Exception:
+            logger.warning("No profile for %s", symbol)
     meta = SeriesMeta(
         ticker=symbol,
         name=str(metadata.get("longName") or metadata.get("shortName") or symbol),
@@ -359,6 +412,10 @@ def download_yahoo(ticker: str, timeout: int = 20) -> tuple[pd.Series, SeriesMet
         updated_at=datetime.now().replace(microsecond=0).isoformat(),
         distribution_yield=yield_12m,
         distributions_12m=payments,
+        issuer=issuer,
+        ter=ter,
+        exchange=str(metadata.get("exchangeName") or ""),
+        quote_type=str(metadata.get("instrumentType") or ""),
     )
     logger.info("Downloaded %s: %d rows (%s)", symbol, len(series), meta.currency)
     return series, meta
@@ -372,7 +429,7 @@ def get_series(
         cached = load_from_cache(ticker, root)
         if cached is not None:
             return cached
-    series, meta = download_yahoo(ticker)
+    series, meta = download_yahoo(ticker, profile=custom)
     save_to_cache(series, meta, custom=custom, root=root)
     return series, meta
 
@@ -682,12 +739,25 @@ def write_synthetic_cache(tickers: list[str], root: Path | None = None, seed: in
         inst = config.get_instrument(ticker)
         index = config.get_index(ticker)
         is_bond = inst is not None and inst.category in (config.CAT_GOV, config.CAT_CORP)
+        category = inst.category if inst else (index.categories[0] if index else None)
         if ticker in fx_currency:
             series = make_synthetic_series(start, end, 0.0, 0.07, seed + i, start_price=1.1)
+        elif category is None:
+            series = make_synthetic_series(start, end, 0.07, 0.16, seed + i)
         else:
-            series = make_synthetic_series(
-                start, end, 0.02 if is_bond else 0.07, 0.05 if is_bond else 0.16, seed + i
+            # Instruments of one category share a market factor, as real ones do; a small
+            # instrument-specific walk keeps their returns distinct (tracking error ~1-2%).
+            market = make_synthetic_series(
+                start,
+                end,
+                0.02 if is_bond else 0.07,
+                0.05 if is_bond else 0.16,
+                seed + 1000 + config.CATEGORIES.index(category),
             )
+            own = make_synthetic_series(
+                start, end, 0.002 * (i % 3 - 1), 0.005 if is_bond else 0.015, seed + i
+            )
+            series = market * own / 100.0
         name = inst.name if inst else (index.name if index else ticker)
         meta = SeriesMeta(
             ticker=ticker,

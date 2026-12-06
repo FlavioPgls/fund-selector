@@ -96,8 +96,16 @@ def build_workbook(
             label: {
                 "Nome": i.name,
                 "Fonte dati": i.source_label,
+                "Emittente": i.instrument.issuer if i.instrument else (i.issuer or i.provider),
                 "ISIN (da verificare)": i.instrument.isin if i.instrument else "",
-                "TER indicativo": i.instrument.ter if i.instrument else None,
+                "TER indicativo": i.ter,
+                "Fonte anagrafica": (
+                    "justETF (05/12/2026)"
+                    if i.instrument
+                    else "Yahoo Finance (non verificata)"
+                    if i.is_custom_ticker
+                    else ""
+                ),
                 "Proventi": i.instrument.distribution if i.instrument else "",
                 "Indice": i.instrument.index if i.instrument else i.kind_label,
                 "Valuta": i.currency,

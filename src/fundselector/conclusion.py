@@ -74,6 +74,8 @@ class ConclusionInputs:
     benchmark_index_type: str | None = None  # set when the benchmark is an official index
     taxed: bool = False  # the cost table includes Italian taxation
     robustness: Robustness | None = None
+    low_fit: dict[str, float] = field(default_factory=dict)  # label -> monthly R² (< 0.5)
+    ter_from_yahoo: list[str] = field(default_factory=list)  # TER read from Yahoo Finance
 
 
 @dataclass
@@ -187,15 +189,32 @@ def _criterion_drawdown(inp: ConclusionInputs, winners: Winners) -> str | None:
 
 
 def _criterion_tracking(inp: ConclusionInputs, winners: Winners) -> str | None:
-    others = [lab for lab in inp.labels if lab != inp.benchmark]
+    """Fidelity to the benchmark, leaving out instruments weakly related to it."""
     winners["Fedeltà al benchmark"] = []
-    if not others:
-        return None
+    others = [lab for lab in inp.labels if lab != inp.benchmark]
+    weak = [lab for lab in others if lab in inp.low_fit]
     reference = (
         f"all'indice ufficiale {inp.benchmark}"
         if inp.benchmark_index_type
         else f"al benchmark (proxy: {inp.benchmark})"
     )
+    text = _tracking_sentence(inp, [lab for lab in others if lab not in weak], reference, winners)
+    if not weak:
+        return text
+    values = ", ".join(f"{lab} {fmt_number(inp.low_fit[lab], 2)}" for lab in weak)
+    note = (
+        f"{_who(weak)} {_verb(weak, 'ha', 'hanno')} un legame debole con il benchmark "
+        f"{inp.benchmark} (R² dei rendimenti mensili: {values}): tracking error e tracking "
+        "difference confrontano mercati diversi e non sono usati per questo criterio."
+    )
+    return f"{text} {note}" if text else note
+
+
+def _tracking_sentence(
+    inp: ConclusionInputs, others: list[str], reference: str, winners: Winners
+) -> str | None:
+    if not others:
+        return None
     te = inp.bench.loc[others, "tracking_error"].dropna()
     if te.empty and "tracking_difference_reg" in inp.bench:
         # Different closing times: the tracking error is not measurable, the drift is.
@@ -261,6 +280,13 @@ def _criterion_costs(inp: ConclusionInputs, winners: Winners) -> str | None:
         f"Il TER indicativo più basso è quello di {_who(best)} ({fmt_pct(ters[best[0]], 2)}), il "
         f"più alto quello di {_who(worst)} ({fmt_pct(ters[worst[0]], 2)})"
     )
+    from_yahoo = [lab for lab in ters.index if lab in inp.ter_from_yahoo]
+    if from_yahoo:
+        text += (
+            f"; {_verb(from_yahoo, 'il TER', 'i TER')} di {_who(from_yahoo)} "
+            f"{_verb(from_yahoo, 'proviene', 'provengono')} da Yahoo Finance e non "
+            f"{_verb(from_yahoo, 'è verificato', 'sono verificati')}"
+        )
     table = inp.cost_table
     if table is not None and len(table) >= 2:
         top, bottom = rank_groups(table["final_net"], higher_is_better=True, decimals=0)
@@ -469,4 +495,6 @@ def inputs_from_analysis(
         benchmark_index_type=result.infos[result.benchmark].index_type,
         taxed=taxed,
         robustness=result.robustness,
+        low_fit=dict(result.low_fit),
+        ter_from_yahoo=[label for label in result.labels if result.infos[label].ter_from_yahoo],
     )
