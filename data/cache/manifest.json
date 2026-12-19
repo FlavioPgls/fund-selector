@@ -7,13 +7,13 @@
     "exchange": "MIL",
     "first_date": "2018-11-09",
     "issuer": "",
-    "last_date": "2026-12-11",
+    "last_date": "2026-12-17",
     "name": "Amundi MSCI All Country World Swap UCITS ETF EUR Acc",
-    "observations": 2052,
+    "observations": 2056,
     "quote_type": "ETF",
     "source": "yahoo",
     "ter": null,
-    "updated_at": "2026-12-12T21:25:16"
+    "updated_at": "2026-12-19T11:20:24"
   },
   "CSSPX.MI": {
     "currency": "EUR",
@@ -23,13 +23,13 @@
     "exchange": "MIL",
     "first_date": "2010-05-19",
     "issuer": "",
-    "last_date": "2026-12-11",
+    "last_date": "2026-12-17",
     "name": "iShares Core S&P 500 UCITS ETF USD (Acc)",
-    "observations": 4210,
+    "observations": 4214,
     "quote_type": "ETF",
     "source": "yahoo",
     "ter": null,
-    "updated_at": "2026-12-12T21:25:17"
+    "updated_at": "2026-12-19T11:20:26"
   },
   "EIMI.MI": {
     "currency": "EUR",
@@ -39,13 +39,13 @@
     "exchange": "MIL",
     "first_date": "2014-07-24",
     "issuer": "",
-    "last_date": "2026-12-11",
+    "last_date": "2026-12-17",
     "name": "iShares Core MSCI EM IMI UCITS ETF USD (Acc)",
-    "observations": 3107,
+    "observations": 3111,
     "quote_type": "ETF",
     "source": "yahoo",
     "ter": null,
-    "updated_at": "2026-12-12T21:25:19"
+    "updated_at": "2026-12-19T11:20:28"
   },
   "EURCHF=X": {
     "currency": "CHF",
@@ -55,13 +55,13 @@
     "exchange": "CCY",
     "first_date": "2003-01-23",
     "issuer": "",
-    "last_date": "2026-12-11",
+    "last_date": "2026-12-18",
     "name": "EUR/CHF",
-    "observations": 6199,
+    "observations": 6204,
     "quote_type": "CURRENCY",
     "source": "yahoo",
     "ter": null,
-    "updated_at": "2026-12-12T21:25:29"
+    "updated_at": "2026-12-19T11:20:39"
   },
   "EURGBP=X": {
     "currency": "GBP",
@@ -71,13 +71,13 @@
     "exchange": "CCY",
     "first_date": "1999-01-04",
     "issuer": "",
-    "last_date": "2026-12-11",
+    "last_date": "2026-12-19",
     "name": "EUR/GBP",
-    "observations": 7276,
+    "observations": 7282,
     "quote_type": "CURRENCY",
     "source": "yahoo",
     "ter": null,
-    "updated_at": "2026-12-12T21:25:29"
+    "updated_at": "2026-12-19T11:20:39"
   },
   "EURJPY=X": {
     "currency": "JPY",
@@ -87,13 +87,13 @@
     "exchange": "CCY",
     "first_date": "2003-01-23",
     "issuer": "",
-    "last_date": "2026-12-11",
+    "last_date": "2026-12-19",
     "name": "EUR/JPY",
-    "observations": 6201,
+    "observations": 6207,
     "quote_type": "CURRENCY",
     "source": "yahoo",
     "ter": null,
-    "updated_at": "2026-12-12T21:25:30"
+    "updated_at": "2026-12-19T11:20:40"
   },
   "EURUSD=X": {
     "currency": "USD",
@@ -103,29 +103,29 @@
     "exchange": "CCY",
     "first_date": "2003-12-01",
     "issuer": "",
-    "last_date": "2026-12-11",
+    "last_date": "2026-12-19",
     "name": "EUR/USD",
-    "observations": 5976,
+    "observations": 5982,
     "quote_type": "CURRENCY",
     "source": "yahoo",
     "ter": null,
-    "updated_at": "2026-12-12T21:25:28"
+    "updated_at": "2026-12-19T11:20:38"
   },
   "IEAC.MI": {
     "currency": "EUR",
     "custom": false,
-    "distribution_yield_12m": 0.03379444910566508,
+    "distribution_yield_12m": 0.03385478581036434,
     "distributions_12m": 2,
     "exchange": "MIL",
     "first_date": "2009-09-28",
     "issuer": "",
-    "last_date": "2026-12-11",
+    "last_date": "2026-12-17",
     "name": "iShares Core € Corp Bond UCITS ETF EUR (Dist)",
-    "observations": 4371,
+    "observations": 4375,
     "quote_type": "ETF",
     "source": "yahoo",
     "ter": null,
-    "updated_at": "2026-12-12T21:25:24"
+    "updated_at": "2026-12-19T11:20:33"
   },
   "PHAU.MI": {
     "currency": "EUR",
@@ -135,29 +135,29 @@
     "exchange": "MIL",
     "first_date": "2009-01-02",
     "issuer": "",
-    "last_date": "2026-12-11",
+    "last_date": "2026-12-17",
     "name": "WisdomTree Physical Gold",
-    "observations": 4561,
+    "observations": 4565,
     "quote_type": "ETF",
     "source": "yahoo",
     "ter": null,
-    "updated_at": "2026-12-12T21:25:26"
+    "updated_at": "2026-12-19T11:20:36"
   },
   "SEGA.MI": {
     "currency": "EUR",
     "custom": false,
-    "distribution_yield_12m": 0.026261377520230014,
+    "distribution_yield_12m": 0.026371607351403113,
     "distributions_12m": 2,
     "exchange": "MIL",
     "first_date": "2010-01-18",
     "issuer": "",
-    "last_date": "2026-12-11",
+    "last_date": "2026-12-17",
     "name": "iShares Core € Govt Bond UCITS ETF EUR (Dist)",
-    "observations": 3984,
+    "observations": 3988,
     "quote_type": "ETF",
     "source": "yahoo",
     "ter": null,
-    "updated_at": "2026-12-12T21:25:21"
+    "updated_at": "2026-12-19T11:20:31"
   },
   "SGLD.MI": {
     "currency": "EUR",
@@ -167,13 +167,13 @@
     "exchange": "MIL",
     "first_date": "2014-11-28",
     "issuer": "",
-    "last_date": "2026-12-11",
+    "last_date": "2026-12-17",
     "name": "Invesco Physical Gold ETC",
-    "observations": 3027,
+    "observations": 3031,
     "quote_type": "ETF",
     "source": "yahoo",
     "ter": null,
-    "updated_at": "2026-12-12T21:25:26"
+    "updated_at": "2026-12-19T11:20:35"
   },
   "SPXS.MI": {
     "currency": "EUR",
@@ -183,13 +183,13 @@
     "exchange": "MIL",
     "first_date": "2010-05-20",
     "issuer": "",
-    "last_date": "2026-12-11",
+    "last_date": "2026-12-17",
     "name": "Invesco S&P 500 UCITS ETF",
-    "observations": 4164,
+    "observations": 4168,
     "quote_type": "ETF",
     "source": "yahoo",
     "ter": null,
-    "updated_at": "2026-12-12T21:25:19"
+    "updated_at": "2026-12-19T11:20:28"
   },
   "SWDA.MI": {
     "currency": "EUR",
@@ -199,13 +199,13 @@
     "exchange": "MIL",
     "first_date": "2009-09-25",
     "issuer": "",
-    "last_date": "2026-12-11",
+    "last_date": "2026-12-17",
     "name": "iShares Core MSCI World UCITS ETF USD (Acc)",
-    "observations": 4372,
+    "observations": 4376,
     "quote_type": "ETF",
     "source": "yahoo",
     "ter": null,
-    "updated_at": "2026-12-12T21:25:13"
+    "updated_at": "2026-12-19T11:20:21"
   },
   "SWRD.MI": {
     "currency": "EUR",
@@ -215,45 +215,45 @@
     "exchange": "MIL",
     "first_date": "2019-03-05",
     "issuer": "",
-    "last_date": "2026-12-11",
+    "last_date": "2026-12-17",
     "name": "State Street SPDR MSCI World UCITS ETF",
-    "observations": 1975,
+    "observations": 1979,
     "quote_type": "ETF",
     "source": "yahoo",
     "ter": null,
-    "updated_at": "2026-12-12T21:25:14"
+    "updated_at": "2026-12-19T11:20:23"
   },
   "VECP.MI": {
     "currency": "EUR",
     "custom": false,
-    "distribution_yield_12m": 0.03447709278516645,
-    "distributions_12m": 12,
+    "distribution_yield_12m": 0.037430535809018575,
+    "distributions_12m": 13,
     "exchange": "MIL",
     "first_date": "2019-01-18",
     "issuer": "",
-    "last_date": "2026-12-11",
+    "last_date": "2026-12-17",
     "name": "Vanguard EUR Corporate Bond UCITS ETF",
-    "observations": 2007,
+    "observations": 2011,
     "quote_type": "ETF",
     "source": "yahoo",
     "ter": null,
-    "updated_at": "2026-12-12T21:25:25"
+    "updated_at": "2026-12-19T11:20:35"
   },
   "VFEM.MI": {
     "currency": "EUR",
     "custom": false,
-    "distribution_yield_12m": 0.022352830242310242,
-    "distributions_12m": 4,
+    "distribution_yield_12m": 0.027168835353460583,
+    "distributions_12m": 5,
     "exchange": "MIL",
     "first_date": "2019-01-21",
     "issuer": "",
-    "last_date": "2026-12-11",
+    "last_date": "2026-12-17",
     "name": "Vanguard FTSE Emerging Markets UCITS ETF USD Distributing",
-    "observations": 2006,
+    "observations": 2010,
     "quote_type": "ETF",
     "source": "yahoo",
     "ter": null,
-    "updated_at": "2026-12-12T21:25:20"
+    "updated_at": "2026-12-19T11:20:29"
   },
   "VGEA.MI": {
     "currency": "EUR",
@@ -263,13 +263,13 @@
     "exchange": "MIL",
     "first_date": "2020-01-14",
     "issuer": "",
-    "last_date": "2026-12-11",
+    "last_date": "2026-12-17",
     "name": "Vanguard EUR Eurozone Government Bond UCITS ETF EUR Accumulation",
-    "observations": 1759,
+    "observations": 1763,
     "quote_type": "ETF",
     "source": "yahoo",
     "ter": null,
-    "updated_at": "2026-12-12T21:25:23"
+    "updated_at": "2026-12-19T11:20:32"
   },
   "VUAA.MI": {
     "currency": "EUR",
@@ -279,13 +279,13 @@
     "exchange": "MIL",
     "first_date": "2019-05-14",
     "issuer": "",
-    "last_date": "2026-12-11",
+    "last_date": "2026-12-17",
     "name": "Vanguard S&P 500 UCITS ETF USD Accumulation",
-    "observations": 1928,
+    "observations": 1932,
     "quote_type": "ETF",
     "source": "yahoo",
     "ter": null,
-    "updated_at": "2026-12-12T21:25:18"
+    "updated_at": "2026-12-19T11:20:27"
   },
   "VWCE.MI": {
     "currency": "EUR",
@@ -295,29 +295,29 @@
     "exchange": "MIL",
     "first_date": "2020-01-14",
     "issuer": "",
-    "last_date": "2026-12-11",
+    "last_date": "2026-12-17",
     "name": "Vanguard FTSE All-World UCITS ETF USD Accumulation",
-    "observations": 1759,
+    "observations": 1763,
     "quote_type": "ETF",
     "source": "yahoo",
     "ter": null,
-    "updated_at": "2026-12-12T21:25:15"
+    "updated_at": "2026-12-19T11:20:24"
   },
   "VWRL.MI": {
     "currency": "EUR",
     "custom": false,
-    "distribution_yield_12m": 0.01332496454616418,
-    "distributions_12m": 4,
+    "distribution_yield_12m": 0.016737510794959855,
+    "distributions_12m": 5,
     "exchange": "MIL",
     "first_date": "2019-01-18",
     "issuer": "",
-    "last_date": "2026-12-11",
+    "last_date": "2026-12-17",
     "name": "Vanguard FTSE All-World UCITS ETF",
-    "observations": 2007,
+    "observations": 2011,
     "quote_type": "ETF",
     "source": "yahoo",
     "ter": null,
-    "updated_at": "2026-12-12T21:25:17"
+    "updated_at": "2026-12-19T11:20:25"
   },
   "XBLC.MI": {
     "currency": "EUR",
@@ -327,13 +327,13 @@
     "exchange": "MIL",
     "first_date": "2010-06-22",
     "issuer": "",
-    "last_date": "2026-12-11",
+    "last_date": "2026-12-17",
     "name": "Xtrackers II EUR Corporate Bond UCITS ETF 1C",
-    "observations": 3352,
+    "observations": 3356,
     "quote_type": "ETF",
     "source": "yahoo",
     "ter": null,
-    "updated_at": "2026-12-12T21:25:24"
+    "updated_at": "2026-12-19T11:20:34"
   },
   "XDWD.MI": {
     "currency": "EUR",
@@ -343,13 +343,13 @@
     "exchange": "MIL",
     "first_date": "2014-07-22",
     "issuer": "",
-    "last_date": "2026-12-11",
+    "last_date": "2026-12-17",
     "name": "Xtrackers MSCI World UCITS ETF 1C",
-    "observations": 3138,
+    "observations": 3142,
     "quote_type": "ETF",
     "source": "yahoo",
     "ter": null,
-    "updated_at": "2026-12-12T21:25:14"
+    "updated_at": "2026-12-19T11:20:22"
   },
   "XGLE.MI": {
     "currency": "EUR",
@@ -359,13 +359,13 @@
     "exchange": "MIL",
     "first_date": "2008-01-02",
     "issuer": "",
-    "last_date": "2026-12-11",
+    "last_date": "2026-12-17",
     "name": "Xtrackers II Eurozone Government Bond UCITS ETF 1C EUR",
-    "observations": 4505,
+    "observations": 4509,
     "quote_type": "ETF",
     "source": "yahoo",
     "ter": null,
-    "updated_at": "2026-12-12T21:25:22"
+    "updated_at": "2026-12-19T11:20:31"
   },
   "XMME.MI": {
     "currency": "EUR",
@@ -375,13 +375,13 @@
     "exchange": "MIL",
     "first_date": "2017-10-03",
     "issuer": "",
-    "last_date": "2026-12-11",
+    "last_date": "2026-12-17",
     "name": "Xtrackers MSCI Emerging Markets UCITS ETF 1C",
-    "observations": 2333,
+    "observations": 2337,
     "quote_type": "ETF",
     "source": "yahoo",
     "ter": null,
-    "updated_at": "2026-12-12T21:25:21"
+    "updated_at": "2026-12-19T11:20:30"
   },
   "^SP500TR": {
     "currency": "USD",
@@ -391,12 +391,12 @@
     "exchange": "SNP",
     "first_date": "1988-01-04",
     "issuer": "",
-    "last_date": "2026-12-11",
+    "last_date": "2026-12-18",
     "name": "S&P 500 (TR)",
-    "observations": 9810,
+    "observations": 9815,
     "quote_type": "INDEX",
     "source": "yahoo",
     "ter": null,
-    "updated_at": "2026-12-12T21:25:27"
+    "updated_at": "2026-12-19T11:20:37"
   }
 }
